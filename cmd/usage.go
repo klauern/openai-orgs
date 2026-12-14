@@ -154,41 +154,11 @@ func getCompletionsUsage(ctx context.Context, cmd *cli.Command) error {
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
-
-	var allBuckets []openaiorgs.CompletionsUsageBucket
-
-	for {
-		usage, err := client.GetCompletionsUsage(params)
-		if err != nil {
-			return wrapError("get completions usage", err)
-		}
-
-		if paginate {
-			allBuckets = append(allBuckets, usage.Data...)
-			if !usage.HasMore {
-				break
-			}
-			// Update the pagination parameter for completions which uses page= instead of after=
-			if usage.NextPage != "" {
-				params["page"] = usage.NextPage
-			} else {
-				break
-			}
-		} else {
-			return outputCompletionsUsageResponse(usage, outputFormat, verbose)
-		}
+	usage, err := paginateUsage[openaiorgs.CompletionsUsageBucket](params, paginate, client.GetCompletionsUsage)
+	if err != nil {
+		return wrapError("get completions usage", err)
 	}
-
-	if paginate {
-		response := &openaiorgs.CompletionsUsageResponse{
-			Object:  "page",
-			Data:    allBuckets,
-			HasMore: false,
-		}
-		return outputCompletionsUsageResponse(response, outputFormat, verbose)
-	}
-
-	return nil
+	return outputCompletionsUsageResponse(usage, outputFormat, verbose)
 }
 
 // outputCompletionsUsageResponse handles output formatting for the completions usage response.
@@ -317,41 +287,11 @@ func getEmbeddingsUsage(ctx context.Context, cmd *cli.Command) error {
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
-
-	var allBuckets []openaiorgs.EmbeddingsUsageBucket
-
-	for {
-		usage, err := client.GetEmbeddingsUsage(params)
-		if err != nil {
-			return wrapError("get embeddings usage", err)
-		}
-
-		if paginate {
-			allBuckets = append(allBuckets, usage.Data...)
-			if !usage.HasMore {
-				break
-			}
-			// Update the pagination parameter which uses page= instead of after=
-			if usage.NextPage != "" {
-				params["page"] = usage.NextPage
-			} else {
-				break
-			}
-		} else {
-			return outputEmbeddingsUsageResponse(usage, outputFormat, verbose)
-		}
+	usage, err := paginateUsage[openaiorgs.EmbeddingsUsageBucket](params, paginate, client.GetEmbeddingsUsage)
+	if err != nil {
+		return wrapError("get embeddings usage", err)
 	}
-
-	if paginate {
-		response := &openaiorgs.EmbeddingsUsageResponse{
-			Object:  "page",
-			Data:    allBuckets,
-			HasMore: false,
-		}
-		return outputEmbeddingsUsageResponse(response, outputFormat, verbose)
-	}
-
-	return nil
+	return outputEmbeddingsUsageResponse(usage, outputFormat, verbose)
 }
 
 // outputEmbeddingsUsageResponse handles output formatting for the embeddings usage response.
@@ -478,41 +418,11 @@ func getModerationsUsage(ctx context.Context, cmd *cli.Command) error {
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
-
-	var allBuckets []openaiorgs.ModerationsUsageBucket
-
-	for {
-		usage, err := client.GetModerationsUsage(params)
-		if err != nil {
-			return wrapError("get moderations usage", err)
-		}
-
-		if paginate {
-			allBuckets = append(allBuckets, usage.Data...)
-			if !usage.HasMore {
-				break
-			}
-			// Update the pagination parameter which uses page= instead of after=
-			if usage.NextPage != "" {
-				params["page"] = usage.NextPage
-			} else {
-				break
-			}
-		} else {
-			return outputModerationsUsageResponse(usage, outputFormat, verbose)
-		}
+	usage, err := paginateUsage[openaiorgs.ModerationsUsageBucket](params, paginate, client.GetModerationsUsage)
+	if err != nil {
+		return wrapError("get moderations usage", err)
 	}
-
-	if paginate {
-		response := &openaiorgs.ModerationsUsageResponse{
-			Object:  "page",
-			Data:    allBuckets,
-			HasMore: false,
-		}
-		return outputModerationsUsageResponse(response, outputFormat, verbose)
-	}
-
-	return nil
+	return outputModerationsUsageResponse(usage, outputFormat, verbose)
 }
 
 // outputModerationsUsageResponse handles output formatting for the moderations usage response.
@@ -639,41 +549,11 @@ func getImagesUsage(ctx context.Context, cmd *cli.Command) error {
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
-
-	var allBuckets []openaiorgs.ImagesUsageBucket
-
-	for {
-		usage, err := client.GetImagesUsage(params)
-		if err != nil {
-			return wrapError("get images usage", err)
-		}
-
-		if paginate {
-			allBuckets = append(allBuckets, usage.Data...)
-			if !usage.HasMore {
-				break
-			}
-			// Update the pagination parameter which uses page= instead of after=
-			if usage.NextPage != "" {
-				params["page"] = usage.NextPage
-			} else {
-				break
-			}
-		} else {
-			return outputImagesUsageResponse(usage, outputFormat, verbose)
-		}
+	usage, err := paginateUsage[openaiorgs.ImagesUsageBucket](params, paginate, client.GetImagesUsage)
+	if err != nil {
+		return wrapError("get images usage", err)
 	}
-
-	if paginate {
-		response := &openaiorgs.ImagesUsageResponse{
-			Object:  "page",
-			Data:    allBuckets,
-			HasMore: false,
-		}
-		return outputImagesUsageResponse(response, outputFormat, verbose)
-	}
-
-	return nil
+	return outputImagesUsageResponse(usage, outputFormat, verbose)
 }
 
 // outputImagesUsageResponse handles output formatting for the images usage response.
@@ -806,36 +686,11 @@ func getAudioSpeechesUsage(ctx context.Context, cmd *cli.Command) error {
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
-	var allBuckets []openaiorgs.AudioSpeechesUsageBucket
-	for {
-		usage, err := client.GetAudioSpeechesUsage(params)
-		if err != nil {
-			return wrapError("get audio speeches usage", err)
-		}
-		if paginate {
-			allBuckets = append(allBuckets, usage.Data...)
-			if !usage.HasMore {
-				break
-			}
-			// Update the pagination parameter which uses page= instead of after=
-			if usage.NextPage != "" {
-				params["page"] = usage.NextPage
-			} else {
-				break
-			}
-		} else {
-			return outputAudioSpeechesUsageResponse(usage, outputFormat, verbose)
-		}
+	usage, err := paginateUsage[openaiorgs.AudioSpeechesUsageBucket](params, paginate, client.GetAudioSpeechesUsage)
+	if err != nil {
+		return wrapError("get audio speeches usage", err)
 	}
-	if paginate {
-		response := &openaiorgs.AudioSpeechesUsageResponse{
-			Object:  "page",
-			Data:    allBuckets,
-			HasMore: false,
-		}
-		return outputAudioSpeechesUsageResponse(response, outputFormat, verbose)
-	}
-	return nil
+	return outputAudioSpeechesUsageResponse(usage, outputFormat, verbose)
 }
 
 // outputAudioSpeechesUsageResponse handles output formatting for the audio speeches usage response.
@@ -953,36 +808,11 @@ func getAudioTranscriptionsUsage(ctx context.Context, cmd *cli.Command) error {
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
-	var allBuckets []openaiorgs.AudioTranscriptionsUsageBucket
-	for {
-		usage, err := client.GetAudioTranscriptionsUsage(params)
-		if err != nil {
-			return wrapError("get audio transcriptions usage", err)
-		}
-		if paginate {
-			allBuckets = append(allBuckets, usage.Data...)
-			if !usage.HasMore {
-				break
-			}
-			// Update the pagination parameter which uses page= instead of after=
-			if usage.NextPage != "" {
-				params["page"] = usage.NextPage
-			} else {
-				break
-			}
-		} else {
-			return outputAudioTranscriptionsUsageResponse(usage, outputFormat, verbose)
-		}
+	usage, err := paginateUsage[openaiorgs.AudioTranscriptionsUsageBucket](params, paginate, client.GetAudioTranscriptionsUsage)
+	if err != nil {
+		return wrapError("get audio transcriptions usage", err)
 	}
-	if paginate {
-		response := &openaiorgs.AudioTranscriptionsUsageResponse{
-			Object:  "page",
-			Data:    allBuckets,
-			HasMore: false,
-		}
-		return outputAudioTranscriptionsUsageResponse(response, outputFormat, verbose)
-	}
-	return nil
+	return outputAudioTranscriptionsUsageResponse(usage, outputFormat, verbose)
 }
 
 // outputAudioTranscriptionsUsageResponse handles output formatting for the audio transcriptions usage response.
@@ -1100,36 +930,11 @@ func getVectorStoresUsage(ctx context.Context, cmd *cli.Command) error {
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
-	var allBuckets []openaiorgs.VectorStoresUsageBucket
-	for {
-		usage, err := client.GetVectorStoresUsage(params)
-		if err != nil {
-			return wrapError("get vector stores usage", err)
-		}
-		if paginate {
-			allBuckets = append(allBuckets, usage.Data...)
-			if !usage.HasMore {
-				break
-			}
-			// Update the pagination parameter which uses page= instead of after=
-			if usage.NextPage != "" {
-				params["page"] = usage.NextPage
-			} else {
-				break
-			}
-		} else {
-			return outputVectorStoresUsageResponse(usage, outputFormat, verbose)
-		}
+	usage, err := paginateUsage[openaiorgs.VectorStoresUsageBucket](params, paginate, client.GetVectorStoresUsage)
+	if err != nil {
+		return wrapError("get vector stores usage", err)
 	}
-	if paginate {
-		response := &openaiorgs.VectorStoresUsageResponse{
-			Object:  "page",
-			Data:    allBuckets,
-			HasMore: false,
-		}
-		return outputVectorStoresUsageResponse(response, outputFormat, verbose)
-	}
-	return nil
+	return outputVectorStoresUsageResponse(usage, outputFormat, verbose)
 }
 
 // outputVectorStoresUsageResponse handles output formatting for the vector stores usage response.
@@ -1237,36 +1042,11 @@ func getCodeInterpreterUsage(ctx context.Context, cmd *cli.Command) error {
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
-	var allBuckets []openaiorgs.CodeInterpreterUsageBucket
-	for {
-		usage, err := client.GetCodeInterpreterUsage(params)
-		if err != nil {
-			return wrapError("get code interpreter usage", err)
-		}
-		if paginate {
-			allBuckets = append(allBuckets, usage.Data...)
-			if !usage.HasMore {
-				break
-			}
-			// Update the pagination parameter which uses page= instead of after=
-			if usage.NextPage != "" {
-				params["page"] = usage.NextPage
-			} else {
-				break
-			}
-		} else {
-			return outputCodeInterpreterUsageResponse(usage, outputFormat, verbose)
-		}
+	usage, err := paginateUsage[openaiorgs.CodeInterpreterUsageBucket](params, paginate, client.GetCodeInterpreterUsage)
+	if err != nil {
+		return wrapError("get code interpreter usage", err)
 	}
-	if paginate {
-		response := &openaiorgs.CodeInterpreterUsageResponse{
-			Object:  "page",
-			Data:    allBuckets,
-			HasMore: false,
-		}
-		return outputCodeInterpreterUsageResponse(response, outputFormat, verbose)
-	}
-	return nil
+	return outputCodeInterpreterUsageResponse(usage, outputFormat, verbose)
 }
 
 // outputCodeInterpreterUsageResponse handles output formatting for the code interpreter usage response.
@@ -1374,36 +1154,11 @@ func getCostsUsage(ctx context.Context, cmd *cli.Command) error {
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
-	var allBuckets []openaiorgs.CostsUsageBucket
-	for {
-		usage, err := client.GetCostsUsage(params)
-		if err != nil {
-			return wrapError("get costs usage", err)
-		}
-		if paginate {
-			allBuckets = append(allBuckets, usage.Data...)
-			if !usage.HasMore {
-				break
-			}
-			// Update the pagination parameter which uses page= instead of after=
-			if usage.NextPage != "" {
-				params["page"] = usage.NextPage
-			} else {
-				break
-			}
-		} else {
-			return outputCostsUsageResponse(usage, outputFormat, verbose)
-		}
+	usage, err := paginateUsage[openaiorgs.CostsUsageBucket](params, paginate, client.GetCostsUsage)
+	if err != nil {
+		return wrapError("get costs usage", err)
 	}
-	if paginate {
-		response := &openaiorgs.CostsUsageResponse{
-			Object:  "page",
-			Data:    allBuckets,
-			HasMore: false,
-		}
-		return outputCostsUsageResponse(response, outputFormat, verbose)
-	}
-	return nil
+	return outputCostsUsageResponse(usage, outputFormat, verbose)
 }
 
 // outputCostsUsageResponse handles output formatting for the costs usage response.
