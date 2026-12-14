@@ -94,6 +94,33 @@ func TestAPIClient_ErrorHandling(t *testing.T) {
 	})
 }
 
+func TestClientTransportAndMalformedSuccessErrors(t *testing.T) {
+	h := newTestHelper(t)
+	defer h.cleanup()
+	c := h.client
+	for _, tc := range []struct {
+		method, path string
+		call         func() error
+	}{
+		{"GET", "/certificates/c", func() error { _, err := c.GetCertificate("c", true); return err }},
+		{"DELETE", "/certificates/c", func() error { _, err := c.DeleteCertificate("c"); return err }},
+		{"GET", "/invites/i", func() error { _, err := c.RetrieveInvite("i"); return err }},
+		{"POST", "/invites", func() error { _, err := c.CreateInvite("mock@example.org", "reader"); return err }},
+	} {
+		t.Run(tc.method+tc.path, func(t *testing.T) {
+			endpoint := testBaseURL + "/organization" + tc.path
+			httpmock.RegisterResponder(tc.method, endpoint, httpmock.NewErrorResponder(http.ErrServerClosed))
+			if err := tc.call(); err == nil || !strings.Contains(err.Error(), http.ErrServerClosed.Error()) {
+				t.Fatalf("expected transport error, got %v", err)
+			}
+			httpmock.RegisterResponder(tc.method, endpoint, httpmock.NewStringResponder(200, `{"key":"synthetic-secret"`))
+			if err := tc.call(); err == nil || !strings.Contains(err.Error(), "unmarshaling") || strings.Contains(err.Error(), "synthetic-secret") {
+				t.Fatalf("expected decode error without payload, got %v", err)
+			}
+		})
+	}
+}
+
 func TestHTTPErrorOmitsBodyAndIncludesSafeRequestID(t *testing.T) {
 	h := newTestHelper(t)
 	defer h.cleanup()

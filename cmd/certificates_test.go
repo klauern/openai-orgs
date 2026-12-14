@@ -249,15 +249,17 @@ func TestListOrganizationAndProjectCertificatesCommands(t *testing.T) {
 				if query.Get("limit") != "7" || query.Get("after") != "cert_prev" || query.Get("order") != "asc" {
 					t.Errorf("query = %v", query)
 				}
-				return httpmock.NewStringResponse(200, `{"object":"list","data":[{"id":"cert_123","name":"Example","active":true,"certificate_details":{"valid_at":100,"expires_at":200}}]}`), nil
+				return httpmock.NewStringResponse(200, `{"object":"list","data":[{"id":"cert_true","name":"Enabled","active":true,"certificate_details":{"valid_at":100,"expires_at":200}},{"id":"cert_false","name":"Disabled","active":false,"certificate_details":{"valid_at":100,"expires_at":200}},{"id":"cert_unknown","name":"Unknown","certificate_details":{"valid_at":100,"expires_at":200}}]}`), nil
 			})
 			output := captureOutput(func() {
 				if err := h.runCmd(CertificatesCommand(), tc.args); err != nil {
 					t.Errorf("run command: %v", err)
 				}
 			})
-			if !strings.Contains(output, "cert_123") || !strings.Contains(output, "Example") {
-				t.Errorf("list output = %q", output)
+			for _, expected := range []string{"cert_true", "Enabled", "Yes", "cert_false", "Disabled", "No", "cert_unknown", "Unknown", "N/A"} {
+				if !strings.Contains(output, expected) {
+					t.Errorf("list output missing %q: %q", expected, output)
+				}
 			}
 			h.assertRequest("GET", tc.endpoint, 1)
 		})
@@ -308,6 +310,68 @@ func TestModifyCertificateCommand(t *testing.T) {
 		t.Errorf("modify output = %q", output)
 	}
 	h.assertRequest("POST", endpoint, 1)
+}
+
+func TestCertificateCommandsReturnAPIAndInputErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, endpoint, want string
+		args                         []string
+	}{
+		{"org list API error", "GET", "/organization/certificates", "list organization certificates", []string{"certificates", "org", "list"}},
+		{"project list API error", "GET", "/organization/projects/proj_1/certificates", "list project certificates", []string{"certificates", "project", "list", "--project-id", "proj_1"}},
+		{"upload API error", "POST", "/organization/certificates", "upload certificate", []string{"certificates", "org", "upload", "--name", "Example", "--content", "PEM"}},
+		{"get API error", "GET", "/organization/certificates/cert_123", "get certificate", []string{"certificates", "org", "get", "--id", "cert_123"}},
+		{"modify API error", "POST", "/organization/certificates/cert_123", "modify certificate", []string{"certificates", "org", "modify", "--id", "cert_123", "--name", "New"}},
+		{"org activate API error", "POST", "/organization/certificates/activate", "activate certificates", []string{"certificates", "org", "activate", "--certificate-ids", "cert_123"}},
+		{"org deactivate API error", "POST", "/organization/certificates/deactivate", "deactivate certificates", []string{"certificates", "org", "deactivate", "--certificate-ids", "cert_123"}},
+		{"project activate API error", "POST", "/organization/projects/proj_1/certificates/activate", "activate project certificates", []string{"certificates", "project", "activate", "--project-id", "proj_1", "--certificate-ids", "cert_123"}},
+		{"project deactivate API error", "POST", "/organization/projects/proj_1/certificates/deactivate", "deactivate project certificates", []string{"certificates", "project", "deactivate", "--project-id", "proj_1", "--certificate-ids", "cert_123"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			h.mockResponse(tc.method, tc.endpoint, 400, map[string]string{"error": "synthetic failure"})
+			err := h.runCmd(CertificatesCommand(), tc.args)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want context %q", err, tc.want)
+			}
+			h.assertRequest(tc.method, tc.endpoint, 1)
+		})
+	}
+
+	t.Run("unreadable content file", func(t *testing.T) {
+		h := newCmdTestHelper(t)
+		defer h.cleanup()
+		err := h.runCmd(CertificatesCommand(), []string{"certificates", "org", "upload", "--name", "Example", "--content-file", filepath.Join(t.TempDir(), "missing.pem")})
+		if err == nil || !strings.Contains(err.Error(), "failed to read certificate file") {
+			t.Fatalf("error = %v, want file read failure", err)
+		}
+		h.assertRequest("POST", "/organization/certificates", 0)
+	})
+}
+
+func TestDeleteCertificateRejectsUnconfirmedResponses(t *testing.T) {
+	for _, response := range []string{
+		`{}`, `{"object":"other","id":"cert_123","deleted":true}`,
+		`{"object":"certificate.deleted","id":"other","deleted":true}`,
+		`{"object":"certificate.deleted","id":"cert_123","deleted":false}`,
+	} {
+		t.Run(response, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			endpoint := "/organization/certificates/cert_123"
+			httpmock.RegisterResponder("DELETE", testBaseURL+endpoint, httpmock.NewStringResponder(200, response))
+			var output string
+			var err error
+			output = captureOutput(func() {
+				err = h.runCmd(CertificatesCommand(), []string{"certificates", "org", "delete", "--id", "cert_123"})
+			})
+			if err == nil || strings.Contains(output, "deleted successfully") {
+				t.Fatalf("unconfirmed delete reported success: err=%v output=%q", err, output)
+			}
+			h.assertRequest("DELETE", endpoint, 1)
+		})
+	}
 }
 
 func TestCertificateCommandAPIErrorIsReturned(t *testing.T) {
