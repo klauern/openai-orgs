@@ -216,16 +216,16 @@ func AddTools(s *server.MCPServer) {
 			Fields: []ParamField{
 				{Name: "limit", Required: false, Type: reflect.Float64, Description: "Maximum number of projects to return (default 100)"},
 				{Name: "after", Required: false, Type: reflect.String, Description: "Project ID to start after (for pagination)"},
-				{Name: "activeOnly", Required: false, Type: reflect.Bool, Description: "If true, only return active projects"},
+				{Name: "activeOnly", Required: false, Type: reflect.Bool, Description: "If true, only return active projects (default true; archived projects are excluded)"},
 			},
 		}
 		s.AddTool(
 			mcp.NewTool(
 				"list_projects",
-				mcp.WithDescription("Lists all projects for the authenticated user"),
+				mcp.WithDescription("Lists projects for the authenticated user. By default, only active projects are returned; set activeOnly to false to include archived projects."),
 				mcp.WithNumber("limit", mcp.Description("Maximum number of projects to return (default 100)")),
 				mcp.WithString("after", mcp.Description("Project ID to start after (for pagination)")),
-				mcp.WithBoolean("activeOnly", mcp.Description("If true, only return active projects")),
+				mcp.WithBoolean("activeOnly", mcp.Description("If true, only return active projects (default true; archived projects are excluded)")),
 			),
 			GenericToolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -241,13 +241,15 @@ func AddTools(s *server.MCPServer) {
 					} else if ok {
 						after = v
 					}
-					activeOnly := false
-					if v, ok, err := optionalBool(params, "activeOnly"); err != nil {
+					// The API's includeArchived argument is the inverse of activeOnly.
+					// Omission preserves the API's default, which returns active projects only.
+					includeArchived := false
+					if activeOnly, ok, err := optionalBool(params, "activeOnly"); err != nil {
 						return nil, err
 					} else if ok {
-						activeOnly = v
+						includeArchived = !activeOnly
 					}
-					projects, err := client.ListProjects(limit, after, activeOnly)
+					projects, err := client.ListProjects(limit, after, includeArchived)
 					if err != nil {
 						return nil, err
 					}
