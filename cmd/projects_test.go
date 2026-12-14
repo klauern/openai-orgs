@@ -19,8 +19,7 @@ func createMockProject(id, name, status string, archived bool) openaiorgs.Projec
 		Status:    status,
 	}
 	if archived {
-		archivedAt := openaiorgs.UnixSeconds(time.Now())
-		p.ArchivedAt = &archivedAt
+		p.ArchivedAt = new(openaiorgs.UnixSeconds(time.Now()))
 	}
 	return p
 }
