@@ -167,8 +167,8 @@ func TestCreateProjectServiceAccountKeyFileFailures(t *testing.T) {
 		path := t.TempDir() + "/service-account-key"
 		h.mockResponse("POST", "/organization/projects/proj_123/service_accounts", 200, json.RawMessage(`{"object":"project_service_account","id":"sa_new","name":"New SA"}`))
 		err := h.runCmd(ProjectServiceAccountsCommand(), []string{"project-service-accounts", "create", "--project-id", "proj_123", "--name", "New SA", "--key-file", path})
-		if err == nil || !strings.Contains(err.Error(), "no one-time secret") {
-			t.Fatalf("expected actionable missing-secret error, got %v", err)
+		if err == nil || !strings.Contains(err.Error(), "project service account sa_new was created") || !strings.Contains(err.Error(), "delete this resource and create a replacement") {
+			t.Fatalf("expected actionable missing-secret error with resource ID, got %v", err)
 		}
 		if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
 			t.Errorf("expected reservation cleanup, stat error = %v", statErr)

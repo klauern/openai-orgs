@@ -138,7 +138,7 @@ func createAdminAPIKey(ctx context.Context, cmd *cli.Command) error {
 	}
 	if keyFile != nil {
 		if err := writeOneTimeKey(keyFile, apiKey.Value); err != nil {
-			return err
+			return keyDeliveryFailure("admin API key", apiKey.ID, err)
 		}
 		keepKeyFile = true
 	}
