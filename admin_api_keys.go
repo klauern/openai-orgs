@@ -30,7 +30,7 @@ type AdminAPIKey struct {
 	// Value is returned only by the create endpoint and is never serialized.
 	Value     string          `json:"-"`
 	Owner     json.RawMessage `json:"owner,omitempty"`
-	ExpiresAt UnixSeconds     `json:"expires_at,omitempty"`
+	ExpiresAt UnixSeconds     `json:"expires_at,omitzero"`
 }
 
 // UnmarshalJSON captures a create-only secret while keeping it out of all marshaled output.
@@ -38,11 +38,16 @@ func (ak *AdminAPIKey) UnmarshalJSON(data []byte) error {
 	type safeKey AdminAPIKey
 	var decoded struct {
 		*safeKey
-		Value string `json:"value"`
+		Value     string       `json:"value"`
+		ExpiresAt *UnixSeconds `json:"expires_at"`
 	}
 	decoded.safeKey = (*safeKey)(ak)
+	decoded.ExpiresAt = &ak.ExpiresAt
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
+	}
+	if decoded.ExpiresAt == nil {
+		ak.ExpiresAt = UnixSeconds{}
 	}
 	ak.Value = decoded.Value
 	return nil

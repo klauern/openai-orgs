@@ -11,6 +11,54 @@ import (
 	"github.com/jarcoal/httpmock"
 )
 
+func TestAdminAPIKeyExpirySerialization(t *testing.T) {
+	tests := []struct {
+		name        string
+		input       string
+		wantExpiry  string
+		wantPresent bool
+	}{
+		{name: "missing", input: `{"id":"key_1"}`},
+		{name: "null", input: `{"id":"key_1","expires_at":null}`},
+		{name: "epoch", input: `{"id":"key_1","expires_at":0}`, wantExpiry: "0", wantPresent: true},
+		{name: "nonzero", input: `{"id":"key_1","expires_at":1700000000}`, wantExpiry: "1700000000", wantPresent: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var key AdminAPIKey
+			if err := json.Unmarshal([]byte(tt.input), &key); err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := json.Marshal(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(encoded, &fields); err != nil {
+				t.Fatal(err)
+			}
+			expiry, present := fields["expires_at"]
+			if present != tt.wantPresent {
+				t.Fatalf("expires_at present = %t, want %t in %s", present, tt.wantPresent, encoded)
+			}
+			if present && string(expiry) != tt.wantExpiry {
+				t.Errorf("expires_at = %s, want %s", expiry, tt.wantExpiry)
+			}
+			if string(fields["id"]) != `"key_1"` {
+				t.Errorf("unrelated id field changed: %s", fields["id"])
+			}
+		})
+	}
+}
+
+func TestAdminAPIKeyExpiryRejectsInvalidValue(t *testing.T) {
+	var key AdminAPIKey
+	if err := json.Unmarshal([]byte(`{"expires_at":"not-a-timestamp"}`), &key); err == nil {
+		t.Fatal("expected invalid expiry to fail")
+	}
+}
+
 func TestAdminAPIKeySecretIsNotSerialized(t *testing.T) {
 	var key AdminAPIKey
 	if err := json.Unmarshal([]byte(`{"id":"key_1","value":"synthetic-secret"}`), &key); err != nil {
