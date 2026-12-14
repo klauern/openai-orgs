@@ -628,6 +628,62 @@ func TestGetCostsUsage(t *testing.T) {
 	h.assertRequest("GET", usageCostsEndpoint, 1)
 }
 
+// usageCall adapts each typed method for shared HTTP contract tests.
+func usageCall[T any](get func(*Client, map[string]string) (*T, error)) func(*Client, map[string]string) error {
+	return func(client *Client, params map[string]string) error {
+		_, err := get(client, params)
+		return err
+	}
+}
+
+var usageEndpoints = []struct {
+	path string
+	get  func(*Client, map[string]string) error
+}{
+	{usageCompletionsEndpoint, usageCall((*Client).GetCompletionsUsage)},
+	{usageEmbeddingsEndpoint, usageCall((*Client).GetEmbeddingsUsage)},
+	{usageModerationsEndpoint, usageCall((*Client).GetModerationsUsage)},
+	{usageImagesEndpoint, usageCall((*Client).GetImagesUsage)},
+	{usageAudioSpeechesEndpoint, usageCall((*Client).GetAudioSpeechesUsage)},
+	{usageAudioTranscriptionsEndpoint, usageCall((*Client).GetAudioTranscriptionsUsage)},
+	{usageVectorStoresEndpoint, usageCall((*Client).GetVectorStoresUsage)},
+	{usageCodeInterpreterEndpoint, usageCall((*Client).GetCodeInterpreterUsage)},
+	{usageCostsEndpoint, usageCall((*Client).GetCostsUsage)},
+}
+
+func TestUsageFetchPreservesQueryAcrossEndpoints(t *testing.T) {
+	queryParams := map[string]string{
+		"start_time":  "1234567890",
+		"end_time":    "1234567899",
+		"limit":       "7",
+		"page":        "next-page",
+		"project_ids": "proj_a,proj_b",
+	}
+
+	for _, endpoint := range usageEndpoints {
+		t.Run(endpoint.path, func(t *testing.T) {
+			h := newTestHelper(t)
+			defer h.cleanup()
+			httpmock.RegisterResponder("GET", h.client.BaseURL+endpoint.path, func(req *http.Request) (*http.Response, error) {
+				query := req.URL.Query()
+				if query.Get("start_time") != queryParams["start_time"] || query.Get("end_time") != queryParams["end_time"] || query.Get("limit") != queryParams["limit"] || query.Get("page") != queryParams["page"] {
+					t.Errorf("usage query = %v, missing expected time or pagination filters", query)
+				}
+				if got, want := query["project_ids[]"], []string{"proj_a", "proj_b"}; !slices.Equal(got, want) || query.Has("project_ids") {
+					t.Errorf("project filters = %q, want %q", got, want)
+				}
+				response := httpmock.NewStringResponse(http.StatusOK, `{"object":"list","data":[],"has_more":false}`)
+				response.Header.Set("Content-Type", "application/json")
+				return response, nil
+			})
+			if err := endpoint.get(h.client, queryParams); err != nil {
+				t.Fatalf("usage request failed: %v", err)
+			}
+			h.assertRequest("GET", endpoint.path, 1)
+		})
+	}
+}
+
 func TestUsageWithPagination(t *testing.T) {
 	h := newTestHelper(t)
 	defer h.cleanup()
@@ -803,18 +859,6 @@ func TestUsagePublicCallsPreserveTransportAndDecodeCauses(t *testing.T) {
 }
 
 func TestUsageErrorHandling(t *testing.T) {
-	endpoints := []string{
-		usageCompletionsEndpoint,
-		usageEmbeddingsEndpoint,
-		usageModerationsEndpoint,
-		usageImagesEndpoint,
-		usageAudioSpeechesEndpoint,
-		usageAudioTranscriptionsEndpoint,
-		usageVectorStoresEndpoint,
-		usageCodeInterpreterEndpoint,
-		usageCostsEndpoint,
-	}
-
 	testCases := []struct {
 		name      string
 		setupMock func(h *testHelper, endpoint string)
@@ -882,42 +926,11 @@ func TestUsageErrorHandling(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, endpoint := range endpoints {
-				t.Run(endpoint, func(t *testing.T) {
-					// Create a new test helper for each test case
+			for _, endpoint := range usageEndpoints {
+				t.Run(endpoint.path, func(t *testing.T) {
 					h := newTestHelper(t)
-					defer h.cleanup()
-
-					// Set up the mock for this test case
-					tc.setupMock(h, endpoint)
-
-					// Create query params
-					queryParams := map[string]string{
-						"start_time": "1234567890",
-					}
-
-					// Call the appropriate usage function based on the endpoint
-					var err error
-					switch endpoint {
-					case usageCompletionsEndpoint:
-						_, err = h.client.GetCompletionsUsage(queryParams)
-					case usageEmbeddingsEndpoint:
-						_, err = h.client.GetEmbeddingsUsage(queryParams)
-					case usageModerationsEndpoint:
-						_, err = h.client.GetModerationsUsage(queryParams)
-					case usageImagesEndpoint:
-						_, err = h.client.GetImagesUsage(queryParams)
-					case usageAudioSpeechesEndpoint:
-						_, err = h.client.GetAudioSpeechesUsage(queryParams)
-					case usageAudioTranscriptionsEndpoint:
-						_, err = h.client.GetAudioTranscriptionsUsage(queryParams)
-					case usageVectorStoresEndpoint:
-						_, err = h.client.GetVectorStoresUsage(queryParams)
-					case usageCodeInterpreterEndpoint:
-						_, err = h.client.GetCodeInterpreterUsage(queryParams)
-					case usageCostsEndpoint:
-						_, err = h.client.GetCostsUsage(queryParams)
-					}
+					tc.setupMock(h, endpoint.path)
+					err := endpoint.get(h.client, map[string]string{"start_time": "1234567890"})
 
 					// Verify the error
 					if err == nil {
@@ -934,22 +947,7 @@ func TestUsageErrorHandling(t *testing.T) {
 }
 
 func TestUsageResponsesAcceptJSONCharsetAcrossEndpoints(t *testing.T) {
-	endpoints := []struct {
-		path string
-		get  func(*Client) error
-	}{
-		{usageCompletionsEndpoint, func(c *Client) error { _, err := c.GetCompletionsUsage(nil); return err }},
-		{usageEmbeddingsEndpoint, func(c *Client) error { _, err := c.GetEmbeddingsUsage(nil); return err }},
-		{usageModerationsEndpoint, func(c *Client) error { _, err := c.GetModerationsUsage(nil); return err }},
-		{usageImagesEndpoint, func(c *Client) error { _, err := c.GetImagesUsage(nil); return err }},
-		{usageAudioSpeechesEndpoint, func(c *Client) error { _, err := c.GetAudioSpeechesUsage(nil); return err }},
-		{usageAudioTranscriptionsEndpoint, func(c *Client) error { _, err := c.GetAudioTranscriptionsUsage(nil); return err }},
-		{usageVectorStoresEndpoint, func(c *Client) error { _, err := c.GetVectorStoresUsage(nil); return err }},
-		{usageCodeInterpreterEndpoint, func(c *Client) error { _, err := c.GetCodeInterpreterUsage(nil); return err }},
-		{usageCostsEndpoint, func(c *Client) error { _, err := c.GetCostsUsage(nil); return err }},
-	}
-
-	for _, endpoint := range endpoints {
+	for _, endpoint := range usageEndpoints {
 		t.Run(endpoint.path, func(t *testing.T) {
 			h := newTestHelper(t)
 			defer h.cleanup()
@@ -958,7 +956,7 @@ func TestUsageResponsesAcceptJSONCharsetAcrossEndpoints(t *testing.T) {
 				response.Header.Set("Content-Type", "Application/JSON; charset=utf-8")
 				return response, nil
 			})
-			if err := endpoint.get(h.client); err != nil {
+			if err := endpoint.get(h.client, nil); err != nil {
 				t.Fatalf("expected JSON response with charset to decode, got %v", err)
 			}
 		})
