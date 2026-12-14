@@ -186,7 +186,7 @@ func TestGETRetryHonorsCancellationAndTimeout(t *testing.T) {
 		defer srv.Close()
 		client := retryTestClient(srv.URL)
 		client.client.SetRetryWaitTime(time.Second).SetRetryMaxWaitTime(time.Second)
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		client.SetRequestContext(ctx)
 		// Cancel after the response is classified for retry, not while it is in flight.
@@ -216,17 +216,15 @@ func TestGETRetryHonorsCancellationAndTimeout(t *testing.T) {
 
 	t.Run("client timeout", func(t *testing.T) {
 		var count atomic.Int32
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		client := retryTestClient("https://example.invalid")
+		client.client.GetClient().Transport = roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 			count.Add(1)
-			time.Sleep(100 * time.Millisecond)
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"data":[]}`))
-		}))
-		defer srv.Close()
-		client := retryTestClient(srv.URL)
+			<-request.Context().Done()
+			return nil, request.Context().Err()
+		})
 		client.client.SetTimeout(20 * time.Millisecond)
-		if _, err := Get[map[string]any](client.client, "/", nil); err == nil {
-			t.Fatal("expected HTTP client timeout")
+		if _, err := Get[map[string]any](client.client, "/", nil); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("GET error = %v, want context deadline exceeded", err)
 		}
 		if got := count.Load(); got != 3 {
 			t.Fatalf("request count = %d, want 3 (bounded retries)", got)

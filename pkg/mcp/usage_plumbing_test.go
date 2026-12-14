@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,7 +11,7 @@ import (
 )
 
 func TestGetUsageSendsUnixTimesAndBracketedProjectArray(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 	var query url.Values
 	httpmock.RegisterResponder("GET", "=~.*/organization/usage/completions.*", func(req *http.Request) (*http.Response, error) {
@@ -20,7 +19,7 @@ func TestGetUsageSendsUnixTimesAndBracketedProjectArray(t *testing.T) {
 		return httpmock.NewJsonResponse(200, map[string]any{"object": "page", "data": []any{}})
 	})
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{
 		"type": "completions", "startTime": "2024-01-01T00:00:00Z", "endTime": "2024-02-01T00:00:00Z",
 		"projectIds": []any{"proj_1", "proj_2"},
@@ -35,9 +34,9 @@ func TestGetUsageSendsUnixTimesAndBracketedProjectArray(t *testing.T) {
 }
 
 func TestGetUsageInvalidDateRejectedBeforeRequest(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{"type": "completions", "startTime": "bad"})
 	if _, ok := resp.(mcp.JSONRPCError); !ok {
 		t.Fatalf("expected date validation error response, got %T", resp)
@@ -50,9 +49,9 @@ func TestGetUsageInvalidDateRejectedBeforeRequest(t *testing.T) {
 func TestGetUsageRejectsInvalidOrOutOfOrderEndTimeBeforeRequest(t *testing.T) {
 	for _, endTime := range []string{"bad", "2023-12-31T23:59:59Z"} {
 		t.Run(endTime, func(t *testing.T) {
-			_, cleanup := newToolTestClient(t)
+			client, cleanup := newToolTestClient(t)
 			defer cleanup()
-			s, ctx := setupToolServer(t)
+			s, ctx := setupToolServer(t, client)
 			resp := callTool(t, s, ctx, "get_usage", map[string]any{
 				"type": "completions", "startTime": "2024-01-01T00:00:00Z", "endTime": endTime,
 			})
@@ -73,7 +72,7 @@ func TestUsageDashboardReturnsPartialFailureDetails(t *testing.T) {
 	httpmock.RegisterResponder("GET", "=~.*/organization/usage/embeddings.*", httpmock.NewStringResponder(500, "failed"))
 	httpmock.RegisterResponder("GET", "=~.*/organization/usage/images.*", httpmock.NewStringResponder(500, "failed"))
 
-	result, err := handleUsageDashboard(context.Background(), client, nil)
+	result, err := handleUsageDashboard(t.Context(), client, nil)
 	if err != nil {
 		t.Fatalf("partial failures should return dashboard data and error details, got %v", err)
 	}
@@ -89,7 +88,7 @@ func TestUsageDashboardAllFailuresAreError(t *testing.T) {
 	for _, endpoint := range []string{"completions", "embeddings", "images"} {
 		httpmock.RegisterResponder("GET", "=~.*/organization/usage/"+endpoint+".*", httpmock.NewStringResponder(500, "failed"))
 	}
-	_, err := handleUsageDashboard(context.Background(), client, nil)
+	_, err := handleUsageDashboard(t.Context(), client, nil)
 	if err == nil || !strings.Contains(err.Error(), "all usage dashboard requests failed") {
 		t.Fatalf("expected all failures to be returned as an error, got %v", err)
 	}

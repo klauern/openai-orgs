@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -133,8 +134,11 @@ func TestCreateProjectServiceAccountWritesSecretSecurely(t *testing.T) {
 	if string(contents) != "synthetic-service-secret\n" {
 		t.Fatalf("unexpected key file contents: %q", contents)
 	}
-	info, _ := os.Stat(path)
-	if info.Mode().Perm() != 0o600 {
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %o, want 600", info.Mode().Perm())
 	}
 	if strings.Contains(output, "synthetic-service-secret") {

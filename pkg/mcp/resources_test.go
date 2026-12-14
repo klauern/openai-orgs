@@ -32,7 +32,7 @@ func TestHandleActiveProjects(t *testing.T) {
 	httpmock.RegisterResponder(http.MethodGet, endpoint, httpmock.NewStringResponder(http.StatusOK,
 		`{"object":"list","data":[{"id":"test_proj","name":"Test Project","status":"active"}],"first_id":"test_proj","last_id":"test_proj","has_more":false}`))
 
-	result, err := handleActiveProjects(context.Background(), client, map[string]any{
+	result, err := handleActiveProjects(t.Context(), client, map[string]any{
 		"pagination": map[string]any{"limit": float64(20), "after": "cursor_123"},
 	})
 	if err != nil {
@@ -58,14 +58,14 @@ func TestHandleActiveProjects(t *testing.T) {
 
 func TestCreateResourceHandlerReturnsJSONForAuthenticatedRequest(t *testing.T) {
 	const uri = "openai-orgs://test-resource"
-	handler := createResourceHandler(func(_ context.Context, client *openaiorgs.Client, _ map[string]any) (any, error) {
+	handler := createResourceHandlerWithFactory(func(_ context.Context, client *openaiorgs.Client, _ map[string]any) (any, error) {
 		if client == nil {
 			t.Fatal("resource handler received a nil API client")
 		}
 		return &ProjectList{Data: []Project{{ID: "test_proj", Name: "Test Project"}}}, nil
-	}, "application/json")
+	}, "application/json", defaultClientFactory)
 
-	ctx := withAuthToken(context.Background(), "test-token")
+	ctx := withAuthToken(t.Context(), "test-token")
 	contents, err := handler(ctx, mcp.ReadResourceRequest{Params: mcp.ReadResourceParams{URI: uri}})
 	if err != nil {
 		t.Fatalf("resource read failed: %v", err)

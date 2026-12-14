@@ -847,6 +847,21 @@ func decodeUsageResponse[T any](contentType string, body []byte) (*T, error) {
 	return &result, nil
 }
 
+func fetchUsage[T any](c *Client, endpoint string, queryParams map[string]string) (*T, error) {
+	resp, err := c.client.R().
+		SetQueryParamsFromValues(usageQuery(queryParams)).
+		Get(endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("error making GET request: %w", err)
+	}
+
+	if resp.IsError() {
+		return nil, apiError(resp)
+	}
+
+	return decodeUsageResponse[T](resp.Header().Get("Content-Type"), resp.Body())
+}
+
 // GetCompletionsUsage retrieves usage statistics for text completion API calls.
 // The response includes token counts, request counts, and other metrics aggregated
 // by time buckets.
@@ -864,18 +879,7 @@ func decodeUsageResponse[T any](contentType string, body []byte) (*T, error) {
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetCompletionsUsage(queryParams map[string]string) (*CompletionsUsageResponse, error) {
-	resp, err := c.client.R().
-		SetQueryParamsFromValues(usageQuery(queryParams)).
-		Get(usageCompletionsEndpoint)
-	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %w", err)
-	}
-
-	if resp.IsError() {
-		return nil, apiError(resp)
-	}
-
-	return decodeUsageResponse[CompletionsUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
+	return fetchUsage[CompletionsUsageResponse](c, usageCompletionsEndpoint, queryParams)
 }
 
 // GetEmbeddingsUsage retrieves usage statistics for text embedding API calls.
@@ -895,18 +899,7 @@ func (c *Client) GetCompletionsUsage(queryParams map[string]string) (*Completion
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetEmbeddingsUsage(queryParams map[string]string) (*EmbeddingsUsageResponse, error) {
-	resp, err := c.client.R().
-		SetQueryParamsFromValues(usageQuery(queryParams)).
-		Get(usageEmbeddingsEndpoint)
-	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %w", err)
-	}
-
-	if resp.IsError() {
-		return nil, apiError(resp)
-	}
-
-	return decodeUsageResponse[EmbeddingsUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
+	return fetchUsage[EmbeddingsUsageResponse](c, usageEmbeddingsEndpoint, queryParams)
 }
 
 // GetModerationsUsage retrieves usage statistics for content moderation API calls.
@@ -926,18 +919,7 @@ func (c *Client) GetEmbeddingsUsage(queryParams map[string]string) (*EmbeddingsU
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetModerationsUsage(queryParams map[string]string) (*ModerationsUsageResponse, error) {
-	resp, err := c.client.R().
-		SetQueryParamsFromValues(usageQuery(queryParams)).
-		Get(usageModerationsEndpoint)
-	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %w", err)
-	}
-
-	if resp.IsError() {
-		return nil, apiError(resp)
-	}
-
-	return decodeUsageResponse[ModerationsUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
+	return fetchUsage[ModerationsUsageResponse](c, usageModerationsEndpoint, queryParams)
 }
 
 // GetImagesUsage retrieves usage statistics for image generation API calls.
@@ -957,18 +939,7 @@ func (c *Client) GetModerationsUsage(queryParams map[string]string) (*Moderation
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetImagesUsage(queryParams map[string]string) (*ImagesUsageResponse, error) {
-	resp, err := c.client.R().
-		SetQueryParamsFromValues(usageQuery(queryParams)).
-		Get(usageImagesEndpoint)
-	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %w", err)
-	}
-
-	if resp.IsError() {
-		return nil, apiError(resp)
-	}
-
-	return decodeUsageResponse[ImagesUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
+	return fetchUsage[ImagesUsageResponse](c, usageImagesEndpoint, queryParams)
 }
 
 // GetAudioSpeechesUsage retrieves usage statistics for text-to-speech API calls.
@@ -988,18 +959,7 @@ func (c *Client) GetImagesUsage(queryParams map[string]string) (*ImagesUsageResp
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetAudioSpeechesUsage(queryParams map[string]string) (*AudioSpeechesUsageResponse, error) {
-	resp, err := c.client.R().
-		SetQueryParamsFromValues(usageQuery(queryParams)).
-		Get(usageAudioSpeechesEndpoint)
-	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %w", err)
-	}
-
-	if resp.IsError() {
-		return nil, apiError(resp)
-	}
-
-	return decodeUsageResponse[AudioSpeechesUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
+	return fetchUsage[AudioSpeechesUsageResponse](c, usageAudioSpeechesEndpoint, queryParams)
 }
 
 // GetAudioTranscriptionsUsage retrieves usage statistics for speech-to-text API calls.
@@ -1019,18 +979,7 @@ func (c *Client) GetAudioSpeechesUsage(queryParams map[string]string) (*AudioSpe
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetAudioTranscriptionsUsage(queryParams map[string]string) (*AudioTranscriptionsUsageResponse, error) {
-	resp, err := c.client.R().
-		SetQueryParamsFromValues(usageQuery(queryParams)).
-		Get(usageAudioTranscriptionsEndpoint)
-	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %w", err)
-	}
-
-	if resp.IsError() {
-		return nil, apiError(resp)
-	}
-
-	return decodeUsageResponse[AudioTranscriptionsUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
+	return fetchUsage[AudioTranscriptionsUsageResponse](c, usageAudioTranscriptionsEndpoint, queryParams)
 }
 
 // GetVectorStoresUsage retrieves usage statistics for vector storage operations.
@@ -1048,18 +997,7 @@ func (c *Client) GetAudioTranscriptionsUsage(queryParams map[string]string) (*Au
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetVectorStoresUsage(queryParams map[string]string) (*VectorStoresUsageResponse, error) {
-	resp, err := c.client.R().
-		SetQueryParamsFromValues(usageQuery(queryParams)).
-		Get(usageVectorStoresEndpoint)
-	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %w", err)
-	}
-
-	if resp.IsError() {
-		return nil, apiError(resp)
-	}
-
-	return decodeUsageResponse[VectorStoresUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
+	return fetchUsage[VectorStoresUsageResponse](c, usageVectorStoresEndpoint, queryParams)
 }
 
 // GetCodeInterpreterUsage retrieves usage statistics for code interpreter sessions.
@@ -1077,18 +1015,7 @@ func (c *Client) GetVectorStoresUsage(queryParams map[string]string) (*VectorSto
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetCodeInterpreterUsage(queryParams map[string]string) (*CodeInterpreterUsageResponse, error) {
-	resp, err := c.client.R().
-		SetQueryParamsFromValues(usageQuery(queryParams)).
-		Get(usageCodeInterpreterEndpoint)
-	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %w", err)
-	}
-
-	if resp.IsError() {
-		return nil, apiError(resp)
-	}
-
-	return decodeUsageResponse[CodeInterpreterUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
+	return fetchUsage[CodeInterpreterUsageResponse](c, usageCodeInterpreterEndpoint, queryParams)
 }
 
 // GetCostsUsage retrieves billing cost statistics across all services.
@@ -1106,16 +1033,5 @@ func (c *Client) GetCodeInterpreterUsage(queryParams map[string]string) (*CodeIn
 //
 // Returns the cost statistics or an error if the request fails.
 func (c *Client) GetCostsUsage(queryParams map[string]string) (*CostsUsageResponse, error) {
-	resp, err := c.client.R().
-		SetQueryParamsFromValues(usageQuery(queryParams)).
-		Get(usageCostsEndpoint)
-	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %w", err)
-	}
-
-	if resp.IsError() {
-		return nil, apiError(resp)
-	}
-
-	return decodeUsageResponse[CostsUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
+	return fetchUsage[CostsUsageResponse](c, usageCostsEndpoint, queryParams)
 }

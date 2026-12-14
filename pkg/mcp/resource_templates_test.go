@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -10,13 +9,14 @@ import (
 	"time"
 
 	"github.com/jarcoal/httpmock"
+	openaiorgs "github.com/klauern/openai-orgs"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
 func TestResourceTemplatesOverProtocol(t *testing.T) {
 	client, cleanup := newToolTestClient(t)
 	defer cleanup()
-	s := NewMCPServer(t.Context())
+	s := newMCPServer(t.Context(), func(string) *openaiorgs.Client { return client })
 	ctx := withAuthToken(t.Context(), "test-token")
 	listed := protocolRequest(t, s, ctx, 1, "resources/templates/list", nil)
 	var templates struct {
@@ -99,9 +99,9 @@ func TestResourceTemplatesOverProtocol(t *testing.T) {
 func TestResourceReadFailures(t *testing.T) {
 	client, cleanup := newToolTestClient(t)
 	defer cleanup()
-	s := NewMCPServer(t.Context())
+	s := newMCPServer(t.Context(), func(string) *openaiorgs.Client { return client })
 	for _, uri := range []string{"usage/proj_1", "current-members"} {
-		resp := protocolRequest(t, s, context.Background(), 1, "resources/read", map[string]any{"uri": uriPrefix + uri})
+		resp := protocolRequest(t, s, t.Context(), 1, "resources/read", map[string]any{"uri": uriPrefix + uri})
 		if _, ok := resp.(mcp.JSONRPCError); !ok || httpmock.GetTotalCallCount() != 0 {
 			t.Fatalf("expected %s to fail before HTTP without credentials, got %#v", uri, resp)
 		}

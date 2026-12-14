@@ -70,7 +70,7 @@ Pass exactly one of `--content-file` and `--content`. The service validates the 
 
 ### Compatibility notes
 
-- Admin key creation accepts a name and optional `--expires-in-seconds` (1–31536000). Unsupported scopes are rejected. Go callers can use `(*Client).CreateAdminAPIKeyWithOptions`; the older method still accepts empty scopes.
+- Admin key creation accepts a name and optional `--expires-in-seconds` (1–31536000). Unsupported scopes are rejected. Go callers can use `(*Client).CreateAdminAPIKeyWithOptions`; the older method still accepts empty scopes. In Go JSON output, unset or null admin-key expiry is omitted, while a valid Unix epoch expiry remains `0`.
 - The client retries GET and HEAD on transient transport errors, HTTP 429 and 5xx responses (up to 20 retries with backoff). It does not retry mutations. If a connection drops, check the remote state before repeating a write.
 - API errors no longer include raw response bodies. Use the HTTP status and request ID, when present, for support.
 

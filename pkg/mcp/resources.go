@@ -30,7 +30,11 @@ const (
 type resourceHandler func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error)
 
 // AddResources adds static resource capabilities to the MCP server
-func AddResources(s *server.MCPServer, _ context.Context) {
+func AddResources(s *server.MCPServer, ctx context.Context) {
+	addResources(s, ctx, defaultClientFactory)
+}
+
+func addResources(s *server.MCPServer, _ context.Context, newClient clientFactory) {
 	resources := []struct {
 		uri      string
 		name     string
@@ -69,20 +73,19 @@ func AddResources(s *server.MCPServer, _ context.Context) {
 			mcp.WithMIMEType(r.mimeType),
 		)
 
-		handler := createResourceHandler(r.handler, r.mimeType)
+		handler := createResourceHandlerWithFactory(r.handler, r.mimeType, newClient)
 		s.AddResource(resource, handler)
 	}
 }
 
-// createResourceHandler creates a standard MCP handler from our resource handler
-func createResourceHandler(h resourceHandler, mimeType string) func(context.Context, mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
+func createResourceHandlerWithFactory(h resourceHandler, mimeType string, newClient clientFactory) func(context.Context, mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
 	return func(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
 		token, ok := ctx.Value(authToken{}).(string)
 		if !ok || token == "" {
 			return nil, ErrNoAuthToken
 		}
 
-		client := newToolClient(token)
+		client := newClient(token)
 		client.SetRequestContext(ctx)
 
 		// Extract pagination and other parameters

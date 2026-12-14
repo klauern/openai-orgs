@@ -131,7 +131,7 @@ func TestDefaultNewClient(t *testing.T) {
 			return nil
 		},
 	}
-	err := cmd.Run(context.Background(), []string{"test"})
+	err := cmd.Run(t.Context(), []string{"test"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -155,7 +155,7 @@ func TestNewClientFunc(t *testing.T) {
 			return nil
 		},
 	}
-	err := cmd.Run(context.Background(), []string{"test"})
+	err := cmd.Run(t.Context(), []string{"test"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

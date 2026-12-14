@@ -1,9 +1,6 @@
 package mcp
 
-import (
-	"context"
-	"testing"
-)
+import "testing"
 
 func TestAuthFromEnvironment(t *testing.T) {
 	tests := []struct {
@@ -21,7 +18,7 @@ func TestAuthFromEnvironment(t *testing.T) {
 			} else {
 				t.Setenv("OPENAI_API_KEY", "")
 			}
-			ctx := AuthFromEnvironment(context.Background())
+			ctx := AuthFromEnvironment(t.Context())
 			val := ctx.Value(authToken{})
 			if tc.wantSet && val == nil {
 				t.Error("expected token in context")
@@ -44,7 +41,7 @@ func TestWithAuthToken(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := withAuthToken(context.Background(), tc.token)
+			ctx := withAuthToken(t.Context(), tc.token)
 			val := ctx.Value(authToken{})
 			if tc.want && val == nil {
 				t.Error("expected token in context")

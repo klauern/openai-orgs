@@ -15,6 +15,10 @@ const (
 )
 
 func NewMCPServer(ctx context.Context) *server.MCPServer {
+	return newMCPServer(ctx, defaultClientFactory)
+}
+
+func newMCPServer(ctx context.Context, newClient clientFactory) *server.MCPServer {
 	mcpServer := server.NewMCPServer(
 		serverName,
 		version,
@@ -24,8 +28,8 @@ func NewMCPServer(ctx context.Context) *server.MCPServer {
 		server.WithResourceCapabilities(false, false),
 	)
 
-	AddTools(mcpServer)
-	AddResources(mcpServer, ctx)
-	AddResourceTemplates(mcpServer)
+	addTools(mcpServer, newClient)
+	addResources(mcpServer, ctx, newClient)
+	addResourceTemplates(mcpServer, newClient)
 	return mcpServer
 }

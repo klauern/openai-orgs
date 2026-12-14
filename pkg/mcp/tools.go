@@ -14,11 +14,8 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-// TODO: Refactor GenericToolHandler to accept a client factory or ClientProvider interface for dependency injection
 // TODO: Extract an OpenAIOrgsClient interface for all client methods used by tools (e.g., ListProjects, etc.)
 // TODO: Update all tool handlers to use the interface, not the concrete client
-// TODO: Update AddTools to allow injecting a mock client for tests
-// TODO: Write integration-style tests for GenericToolHandler with a mock client
 // These changes will enable full-stack testing with mocks and easier future maintenance.
 
 // ParamField defines a single parameter for a tool
@@ -165,18 +162,9 @@ func (ps *ParamSchema) ExtractAndValidate(req mcp.CallToolRequest) (map[string]a
 // Returns: result (any) and error
 type ToolHandlerFunc func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error)
 
-// newToolClient creates an API client for tool handlers. Tests can override this
-// to inject a mock client.
-//
-// NOTE: This variable is not safe for concurrent access. Tests that override it
-// must NOT use t.Parallel().
-var newToolClient = func(token string) *openaiorgs.Client {
-	return openaiorgs.NewClient(openaiorgs.DefaultBaseURL, token)
-}
+type clientFactory func(string) *openaiorgs.Client
 
-// GenericToolHandler wraps a ToolHandlerFunc for MCP
-// Handles parameter extraction/validation, client instantiation, error handling, and result formatting
-func GenericToolHandler(handler ToolHandlerFunc, paramSchema ParamSchema) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (newClient clientFactory) toolHandler(handler ToolHandlerFunc, paramSchema ParamSchema) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		params, err := paramSchema.ExtractAndValidate(req)
 		if err != nil {
@@ -186,7 +174,7 @@ func GenericToolHandler(handler ToolHandlerFunc, paramSchema ParamSchema) func(c
 		if err != nil {
 			return nil, err
 		}
-		client := newToolClient(token)
+		client := newClient(token)
 		client.SetRequestContext(ctx)
 		result, err := handler(ctx, client, params)
 		if err != nil {
@@ -196,7 +184,21 @@ func GenericToolHandler(handler ToolHandlerFunc, paramSchema ParamSchema) func(c
 	}
 }
 
+func defaultClientFactory(token string) *openaiorgs.Client {
+	return openaiorgs.NewClient(openaiorgs.DefaultBaseURL, token)
+}
+
+// GenericToolHandler wraps a ToolHandlerFunc for MCP
+// Handles parameter extraction/validation, client instantiation, error handling, and result formatting
+func GenericToolHandler(handler ToolHandlerFunc, paramSchema ParamSchema) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return clientFactory(defaultClientFactory).toolHandler(handler, paramSchema)
+}
+
 func AddTools(s *server.MCPServer) {
+	addTools(s, defaultClientFactory)
+}
+
+func addTools(s *server.MCPServer, newClient clientFactory) {
 	logTool := func(name string, schema ParamSchema) {
 		fmt.Fprintf(os.Stderr, "Registering tool: %s\n", name)
 		for _, field := range schema.Fields {
@@ -221,7 +223,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithString("after", mcp.Description("Project ID to start after (for pagination)")),
 				mcp.WithBoolean("activeOnly", mcp.Description("If true, only return active projects (default true; archived projects are excluded)")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					limit := 100
 					if v, ok, err := optionalIntFromFloat(params, "limit"); err != nil {
@@ -268,7 +270,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithDescription("Creates a new project in the organization"),
 				mcp.WithString("name", mcp.Required(), mcp.Description("Project name")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					name, err := requireString(params, "name")
 					if err != nil {
@@ -292,7 +294,7 @@ func AddTools(s *server.MCPServer) {
 			mcp.WithDescription("Retrieves details of a specific project by ID"),
 			mcp.WithString("id", mcp.Required(), mcp.Description("Project ID")),
 		),
-		GenericToolHandler(
+		newClient.toolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 				id, err := requireString(params, "id")
 				if err != nil {
@@ -319,7 +321,7 @@ func AddTools(s *server.MCPServer) {
 			mcp.WithString("id", mcp.Required(), mcp.Description("Project ID")),
 			mcp.WithString("name", mcp.Required(), mcp.Description("New project name")),
 		),
-		GenericToolHandler(
+		newClient.toolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 				id, err := requireString(params, "id")
 				if err != nil {
@@ -350,7 +352,7 @@ func AddTools(s *server.MCPServer) {
 			mcp.WithDescription("Archives a project by ID"),
 			mcp.WithString("id", mcp.Required(), mcp.Description("Project ID")),
 		),
-		GenericToolHandler(
+		newClient.toolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 				id, err := requireString(params, "id")
 				if err != nil {
@@ -387,7 +389,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithNumber("limit", mcp.Description("Maximum number of users to return")),
 				mcp.WithString("after", mcp.Description("User ID to start after (for pagination)")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					projectID, err := requireString(params, "projectId")
 					if err != nil {
@@ -432,7 +434,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
 				mcp.WithString("role", mcp.Required(), mcp.Description("Role (e.g., owner, member)")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					projectID, err := requireString(params, "projectId")
 					if err != nil {
@@ -471,7 +473,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
 				mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					projectID, err := requireString(params, "projectId")
 					if err != nil {
@@ -506,7 +508,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
 				mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					projectID, err := requireString(params, "projectId")
 					if err != nil {
@@ -543,7 +545,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
 				mcp.WithString("role", mcp.Required(), mcp.Description("New role (e.g., owner, member)")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					projectID, err := requireString(params, "projectId")
 					if err != nil {
@@ -585,7 +587,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithNumber("limit", mcp.Description("Maximum number of API keys to return")),
 				mcp.WithString("after", mcp.Description("API key ID to start after (for pagination)")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					projectID, err := requireString(params, "projectId")
 					if err != nil {
@@ -628,7 +630,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
 				mcp.WithString("apiKeyId", mcp.Required(), mcp.Description("API Key ID")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					projectID, err := requireString(params, "projectId")
 					if err != nil {
@@ -666,7 +668,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithNumber("limit", mcp.Description("Maximum number of service accounts to return")),
 				mcp.WithString("after", mcp.Description("Service account ID to start after (for pagination)")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					projectID, err := requireString(params, "projectId")
 					if err != nil {
@@ -709,7 +711,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
 				mcp.WithString("name", mcp.Required(), mcp.Description("Service account name")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					projectID, err := requireString(params, "projectId")
 					if err != nil {
@@ -744,7 +746,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
 				mcp.WithString("serviceAccountId", mcp.Required(), mcp.Description("Service Account ID")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					projectID, err := requireString(params, "projectId")
 					if err != nil {
@@ -780,7 +782,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithNumber("limit", mcp.Description("Maximum number of users to return")),
 				mcp.WithString("after", mcp.Description("User ID to start after (for pagination)")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					limit := 0
 					if v, ok, err := optionalIntFromFloat(params, "limit"); err != nil {
@@ -811,7 +813,7 @@ func AddTools(s *server.MCPServer) {
 			mcp.WithDescription("Retrieves details of a specific user by ID"),
 			mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
 		),
-		GenericToolHandler(
+		newClient.toolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 				userID, err := requireString(params, "userId")
 				if err != nil {
@@ -837,7 +839,7 @@ func AddTools(s *server.MCPServer) {
 			mcp.WithDescription("Deletes a user from the organization by ID"),
 			mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
 		),
-		GenericToolHandler(
+		newClient.toolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 				userID, err := requireString(params, "userId")
 				if err != nil {
@@ -864,7 +866,7 @@ func AddTools(s *server.MCPServer) {
 			mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
 			mcp.WithString("role", mcp.Required(), mcp.Description("New role (e.g., owner, member)")),
 		),
-		GenericToolHandler(
+		newClient.toolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 				userID, err := requireString(params, "userId")
 				if err != nil {
@@ -904,7 +906,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithNumber("limit", mcp.Description("Maximum number of invites to return (default 100)")),
 				mcp.WithString("after", mcp.Description("Invite ID to start after (for pagination)")),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					limit := 100
 					if v, ok, err := optionalIntFromFloat(params, "limit"); err != nil {
@@ -936,7 +938,7 @@ func AddTools(s *server.MCPServer) {
 			mcp.WithString("email", mcp.Required(), mcp.Description("Email address to invite")),
 			mcp.WithString("role", mcp.Required(), mcp.Description("Role for the invited user (e.g., owner, member)")),
 		),
-		GenericToolHandler(
+		newClient.toolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 				email, err := requireString(params, "email")
 				if err != nil {
@@ -967,7 +969,7 @@ func AddTools(s *server.MCPServer) {
 			mcp.WithDescription("Retrieves details of a specific invite by ID"),
 			mcp.WithString("inviteId", mcp.Required(), mcp.Description("Invite ID")),
 		),
-		GenericToolHandler(
+		newClient.toolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 				inviteID, err := requireString(params, "inviteId")
 				if err != nil {
@@ -993,7 +995,7 @@ func AddTools(s *server.MCPServer) {
 			mcp.WithDescription("Deletes a pending invite by ID"),
 			mcp.WithString("inviteId", mcp.Required(), mcp.Description("Invite ID")),
 		),
-		GenericToolHandler(
+		newClient.toolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 				inviteID, err := requireString(params, "inviteId")
 				if err != nil {
@@ -1032,7 +1034,7 @@ func AddTools(s *server.MCPServer) {
 				mcp.WithString("endTime", mcp.Description("End time (RFC3339)")),
 				mcp.WithArray("projectIds", mcp.Description("Project IDs to filter by"), mcp.WithStringItems()),
 			),
-			GenericToolHandler(
+			newClient.toolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 					typeStr, err := requireString(params, "type")
 					if err != nil {
@@ -1140,7 +1142,7 @@ func AddTools(s *server.MCPServer) {
 			mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
 			mcp.WithString("apiKeyId", mcp.Required(), mcp.Description("API Key ID")),
 		),
-		GenericToolHandler(
+		newClient.toolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 				projectID, err := requireString(params, "projectId")
 				if err != nil {
@@ -1172,7 +1174,7 @@ func AddTools(s *server.MCPServer) {
 			mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
 			mcp.WithString("serviceAccountId", mcp.Required(), mcp.Description("Service Account ID")),
 		),
-		GenericToolHandler(
+		newClient.toolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
 				projectID, err := requireString(params, "projectId")
 				if err != nil {
