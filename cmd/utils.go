@@ -130,7 +130,9 @@ func newClient(ctx context.Context, cmd *cli.Command) *openaiorgs.Client {
 	newClientFuncMu.RLock()
 	fn := newClientFunc
 	newClientFuncMu.RUnlock()
-	return fn(ctx, cmd)
+	client := fn(ctx, cmd)
+	client.SetRequestContext(ctx)
+	return client
 }
 
 // setNewClientFunc swaps in a test client factory. Test-only helper.
