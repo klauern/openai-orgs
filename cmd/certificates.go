@@ -216,16 +216,8 @@ func deactivateProjectCertificatesCommand() *cli.Command {
 func splitCommaSeparatedIDs(certificateIDs []string) []string {
 	var allIDs []string
 	for _, id := range certificateIDs {
-		if strings.Contains(id, ",") {
-			parts := strings.Split(id, ",")
-			for _, part := range parts {
-				trimmed := strings.TrimSpace(part)
-				if trimmed != "" {
-					allIDs = append(allIDs, trimmed)
-				}
-			}
-		} else {
-			trimmed := strings.TrimSpace(id)
+		for part := range strings.SplitSeq(id, ",") {
+			trimmed := strings.TrimSpace(part)
 			if trimmed != "" {
 				allIDs = append(allIDs, trimmed)
 			}

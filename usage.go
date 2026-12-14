@@ -822,7 +822,7 @@ func usageQuery(params map[string]string) url.Values {
 	for key, value := range params {
 		switch key {
 		case "project_ids", "project_ids[]":
-			for _, id := range strings.Split(value, ",") {
+			for id := range strings.SplitSeq(value, ",") {
 				values.Add("project_ids[]", strings.TrimSpace(id))
 			}
 		default:

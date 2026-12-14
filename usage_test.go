@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -87,12 +88,14 @@ func TestGetCompletionsUsage(t *testing.T) {
 	queryParams := map[string]string{
 		"start_time":  "1672531200",
 		"end_time":    "1675123200",
-		"project_ids": "proj_123, proj_456",
+		"project_ids": " proj_123, ,proj_123,proj_456,, ",
 	}
 	httpmock.RegisterResponder("GET", h.client.BaseURL+usageCompletionsEndpoint, func(req *http.Request) (*http.Response, error) {
 		q := req.URL.Query()
-		if ids := q["project_ids[]"]; len(ids) != 2 || ids[0] != "proj_123" || ids[1] != "proj_456" || q.Has("project_ids") {
-			t.Errorf("unexpected project filters: %v", q)
+		wantIDs := []string{"proj_123", "", "proj_123", "proj_456", "", ""}
+		ids := q["project_ids[]"]
+		if !slices.Equal(ids, wantIDs) || q.Has("project_ids") {
+			t.Errorf("project filters = %q, want %q", ids, wantIDs)
 		}
 		return httpmock.NewJsonResponse(http.StatusOK, response)
 	})

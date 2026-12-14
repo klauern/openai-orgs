@@ -125,12 +125,12 @@ func TestCertificateCommandSplitsAndTrimsCommaSeparatedIDs(t *testing.T) {
 		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
 			t.Errorf("decode request: %v", err)
 		}
-		if got, want := strings.Join(body.IDs, ","), "cert_123,cert_456"; got != want {
+		if got, want := strings.Join(body.IDs, ","), "cert_123,cert_456,cert_123"; got != want {
 			t.Errorf("certificate_ids = %v, want %v", body.IDs, want)
 		}
-		return httpmock.NewStringResponse(200, activationResponse([]string{"cert_123", "cert_456"}, true, "organization.certificate.activation")), nil
+		return httpmock.NewStringResponse(200, activationResponse([]string{"cert_123", "cert_456", "cert_123"}, true, "organization.certificate.activation")), nil
 	})
-	if err := h.runCmd(CertificatesCommand(), []string{"certificates", "org", "activate", "--certificate-ids", " cert_123, cert_456 ,, "}); err != nil {
+	if err := h.runCmd(CertificatesCommand(), []string{"certificates", "org", "activate", "--certificate-ids", " cert_123, cert_456,cert_123 ,, "}); err != nil {
 		t.Fatalf("run command: %v", err)
 	}
 	h.assertRequest("POST", endpoint, 1)
