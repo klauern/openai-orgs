@@ -82,7 +82,7 @@ func createResourceHandler(h resourceHandler, mimeType string) func(context.Cont
 			return nil, ErrNoAuthToken
 		}
 
-		client := openaiorgs.NewClient(openaiorgs.DefaultBaseURL, token)
+		client := newToolClient(token)
 		client.SetRequestContext(ctx)
 
 		// Extract pagination and other parameters
@@ -122,9 +122,18 @@ func handleCurrentMembers(ctx context.Context, client *openaiorgs.Client, params
 	return client.ListUsers(limit, after)
 }
 
-func handleUsageDashboard(ctx context.Context, client *openaiorgs.Client, _ map[string]any) (any, error) {
-	startTime := time.Now().AddDate(0, -1, 0)
-	params := map[string]string{"start_time": fmt.Sprintf("%d", startTime.Unix())}
+func handleUsageDashboard(_ context.Context, client *openaiorgs.Client, _ map[string]any) (any, error) {
+	return fetchUsageDashboard(client, "")
+}
+
+// fetchUsageDashboard retrieves the dashboard's usage categories, retaining partial
+// results and returning an error when every category fails.
+func fetchUsageDashboard(client *openaiorgs.Client, projectID string) (map[string]any, error) {
+	startTime := time.Now().AddDate(0, -1, 0).Unix()
+	params := map[string]string{"start_time": fmt.Sprintf("%d", startTime)}
+	if projectID != "" {
+		params["project_ids"] = projectID
+	}
 
 	usageData := make(map[string]any)
 	var failures []string
