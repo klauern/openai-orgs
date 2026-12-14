@@ -43,8 +43,6 @@ func TestGetCompletionsUsage(t *testing.T) {
 		HasMore: false,
 	}
 
-	// Register mock responses
-	h.mockResponse("GET", usageCompletionsEndpoint, 200, response)
 	h.mockResponse("GET", usageCompletionsEndpoint, 200, response)
 
 	// Test GetCompletionsUsage with no params
@@ -85,9 +83,17 @@ func TestGetCompletionsUsage(t *testing.T) {
 
 	// Test with query parameters
 	queryParams := map[string]string{
-		"start_date": "2023-01-01",
-		"end_date":   "2023-01-31",
+		"start_time":  "1672531200",
+		"end_time":    "1675123200",
+		"project_ids": "proj_123, proj_456",
 	}
+	httpmock.RegisterResponder("GET", h.client.BaseURL+usageCompletionsEndpoint, func(req *http.Request) (*http.Response, error) {
+		q := req.URL.Query()
+		if ids := q["project_ids[]"]; len(ids) != 2 || ids[0] != "proj_123" || ids[1] != "proj_456" || q.Has("project_ids") {
+			t.Errorf("unexpected project filters: %v", q)
+		}
+		return httpmock.NewJsonResponse(http.StatusOK, response)
+	})
 	_, err = h.client.GetCompletionsUsage(queryParams)
 	if err != nil {
 		t.Errorf("Expected no error, got %v", err)
@@ -95,7 +101,7 @@ func TestGetCompletionsUsage(t *testing.T) {
 	}
 
 	// Verify the second request was made with query parameters
-	h.assertRequest("GET", usageCompletionsEndpoint, 2)
+	h.assertRequest("GET", usageCompletionsEndpoint, 1)
 }
 
 func TestGetEmbeddingsUsage(t *testing.T) {

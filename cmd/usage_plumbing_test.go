@@ -99,6 +99,65 @@ func TestUsageMalformedResponseReturnsError(t *testing.T) {
 	}
 }
 
+var usageActionCases = []struct {
+	name, endpoint string
+}{
+	{"completions", "/organization/usage/completions"},
+	{"embeddings", "/organization/usage/embeddings"},
+	{"moderations", "/organization/usage/moderations"},
+	{"images", "/organization/usage/images"},
+	{"audio-speeches", "/organization/usage/audio_speeches"},
+	{"audio-transcriptions", "/organization/usage/audio_transcriptions"},
+	{"vector-stores", "/organization/usage/vector_stores"},
+	{"code-interpreter", "/organization/usage/code_interpreter_sessions"},
+	{"costs", "/organization/costs"},
+}
+
+func TestUsageActionsCallExpectedEndpointsWithDateAndProjectParams(t *testing.T) {
+	for _, tc := range usageActionCases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			var query url.Values
+			httpmock.RegisterResponder("GET", testBaseURL+tc.endpoint, func(req *http.Request) (*http.Response, error) {
+				query = req.URL.Query()
+				return httpmock.NewJsonResponse(200, map[string]any{"object": "page", "data": []any{}, "has_more": false})
+			})
+			output := captureOutput(func() {
+				if err := h.runCmd(UsageCommand(), []string{
+					"usage", tc.name, "--start-date", "2024-01-01T00:00:00Z", "--end-date", "2024-02-01T00:00:00Z",
+					"--project-id", "proj_1", "--limit", "7", "--output", "json",
+				}); err != nil {
+					t.Errorf("runCmd() error = %v", err)
+				}
+			})
+			if !strings.Contains(output, `"data"`) {
+				t.Errorf("expected JSON response output, got %q", output)
+			}
+			h.assertRequest("GET", tc.endpoint, 1)
+			for key, want := range map[string]string{"start_time": "1704067200", "end_time": "1706745600", "project_ids[]": "proj_1", "limit": "7"} {
+				if got := query.Get(key); got != want {
+					t.Errorf("query %s = %q, want %q", key, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestUsageActionsRejectInvalidEndDateBeforeRequest(t *testing.T) {
+	for _, tc := range usageActionCases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			err := h.runCmd(UsageCommand(), []string{"usage", tc.name, "--start-date", "2024-01-01T00:00:00Z", "--end-date", "bad-time"})
+			if err == nil || !strings.Contains(err.Error(), "invalid --end-date") {
+				t.Fatalf("expected end date validation error, got %v", err)
+			}
+			h.assertRequest("GET", tc.endpoint, 0)
+		})
+	}
+}
+
 func TestUsageManualAfterIsSentAsPage(t *testing.T) {
 	h := newCmdTestHelper(t)
 	defer h.cleanup()

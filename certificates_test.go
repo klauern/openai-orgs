@@ -1,8 +1,11 @@
 package openaiorgs
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jarcoal/httpmock"
 )
 
 func TestListOrganizationCertificates(t *testing.T) {
@@ -166,6 +169,27 @@ func TestGetCertificateWithContent(t *testing.T) {
 	}
 	if *certificate.CertificateDetails.Content != certContent {
 		t.Errorf("Expected content %s, got %s", certContent, *certificate.CertificateDetails.Content)
+	}
+}
+
+func TestGetAndDeleteCertificatePreserveClientErrorStatusWithoutBody(t *testing.T) {
+	for _, tc := range []struct {
+		name, method string
+		call         func(*Client) error
+	}{
+		{"get", "GET", func(c *Client) error { _, err := c.GetCertificate("cert_123", true); return err }},
+		{"delete", "DELETE", func(c *Client) error { _, err := c.DeleteCertificate("cert_123"); return err }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTestHelper(t)
+			defer h.cleanup()
+			endpoint := OrganizationCertificatesEndpoint + "/cert_123"
+			httpmock.RegisterResponder(tc.method, testBaseURL+endpoint, httpmock.NewStringResponder(404, `{"secret":"must not leak"}`))
+			err := tc.call(h.client)
+			if err == nil || !strings.Contains(err.Error(), "status code 404") || strings.Contains(err.Error(), "must not leak") {
+				t.Fatalf("error = %v, want status 404 without response body", err)
+			}
+		})
 	}
 }
 

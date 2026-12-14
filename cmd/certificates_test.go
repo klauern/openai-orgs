@@ -136,6 +136,57 @@ func TestCertificateCommandSplitsAndTrimsCommaSeparatedIDs(t *testing.T) {
 	h.assertRequest("POST", endpoint, 1)
 }
 
+func TestCertificateActivationRejectsMissingIDsBeforeRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"org activate", []string{"certificates", "org", "activate"}},
+		{"org deactivate", []string{"certificates", "org", "deactivate"}},
+		{"project activate", []string{"certificates", "project", "activate", "--project-id", "proj_1"}},
+		{"project deactivate", []string{"certificates", "project", "deactivate", "--project-id", "proj_1"}},
+	} {
+		for _, ids := range []string{"", ", ,"} {
+			t.Run(tc.name+"/"+ids, func(t *testing.T) {
+				h := newCmdTestHelper(t)
+				defer h.cleanup()
+				args := append(append([]string(nil), tc.args...), "--certificate-ids", ids)
+				err := h.runCmd(CertificatesCommand(), args)
+				if err == nil || !strings.Contains(err.Error(), "at least one certificate ID") {
+					t.Fatalf("expected missing ID error, got %v", err)
+				}
+				if len(httpmock.GetCallCountInfo()) != 0 {
+					t.Fatalf("unexpected HTTP request: %v", httpmock.GetCallCountInfo())
+				}
+			})
+		}
+	}
+}
+
+func TestCertificateActivationRejectsMismatchedIDsForAllPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name, route string
+		args        []string
+		active      bool
+	}{
+		{"org activate", "/organization/certificates/activate", []string{"certificates", "org", "activate", "--certificate-ids", "cert_123"}, true},
+		{"org deactivate", "/organization/certificates/deactivate", []string{"certificates", "org", "deactivate", "--certificate-ids", "cert_123"}, false},
+		{"project activate", "/organization/projects/proj_1/certificates/activate", []string{"certificates", "project", "activate", "--project-id", "proj_1", "--certificate-ids", "cert_123"}, true},
+		{"project deactivate", "/organization/projects/proj_1/certificates/deactivate", []string{"certificates", "project", "deactivate", "--project-id", "proj_1", "--certificate-ids", "cert_123"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			h.mockResponse("POST", tc.route, 200, map[string]any{"data": []map[string]any{{"id": "other", "active": tc.active}}})
+			err := h.runCmd(CertificatesCommand(), tc.args)
+			if err == nil || !strings.Contains(err.Error(), "did not confirm certificate cert_123") {
+				t.Fatalf("expected a mismatched certificate ID error, got %v", err)
+			}
+			h.assertRequest("POST", tc.route, 1)
+		})
+	}
+}
+
 func TestCertificateActivationDoesNotReportFalseSuccess(t *testing.T) {
 	for _, response := range []string{
 		`{"object":"organization.certificate.activation","data":[]}`,

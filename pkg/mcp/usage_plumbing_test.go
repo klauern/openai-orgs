@@ -47,6 +47,25 @@ func TestGetUsageInvalidDateRejectedBeforeRequest(t *testing.T) {
 	}
 }
 
+func TestGetUsageRejectsInvalidOrOutOfOrderEndTimeBeforeRequest(t *testing.T) {
+	for _, endTime := range []string{"bad", "2023-12-31T23:59:59Z"} {
+		t.Run(endTime, func(t *testing.T) {
+			_, cleanup := newToolTestClient(t)
+			defer cleanup()
+			s, ctx := setupToolServer(t)
+			resp := callTool(t, s, ctx, "get_usage", map[string]any{
+				"type": "completions", "startTime": "2024-01-01T00:00:00Z", "endTime": endTime,
+			})
+			if _, ok := resp.(mcp.JSONRPCError); !ok {
+				t.Fatalf("expected endTime validation error, got %T", resp)
+			}
+			if calls := httpmock.GetTotalCallCount(); calls != 0 {
+				t.Fatalf("invalid endTime made %d HTTP requests", calls)
+			}
+		})
+	}
+}
+
 func TestUsageDashboardReturnsPartialFailureDetails(t *testing.T) {
 	client, cleanup := newToolTestClient(t)
 	defer cleanup()

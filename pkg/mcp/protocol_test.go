@@ -227,6 +227,42 @@ func TestMCPProtocolDoesNotAdvertiseResourceSubscriptions(t *testing.T) {
 	}
 }
 
+func TestParamSchemaStringSliceSchemaAndValidation(t *testing.T) {
+	schema := ParamSchema{Fields: []ParamField{{Name: "projectIds", Type: reflect.Slice}}}
+	property := schema.ToMCPParameterSchema()["properties"].(map[string]any)["projectIds"].(map[string]any)
+	if property["type"] != "array" || property["items"].(map[string]string)["type"] != "string" {
+		t.Fatalf("slice schema must declare an array of strings: %#v", property)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		value any
+		want  []string
+		bad   bool
+	}{
+		{"string slice", []string{"p1", "p2"}, []string{"p1", "p2"}, false},
+		{"MCP array", []any{"p1", "p2"}, []string{"p1", "p2"}, false},
+		{"not an array", "p1", nil, true},
+		{"non-string item", []any{"p1", 2}, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := schema.ExtractAndValidate(mcp.CallToolRequest{Params: mcp.CallToolParams{Arguments: map[string]any{"projectIds": tc.value}}})
+			if tc.bad {
+				if err == nil {
+					t.Fatal("expected string-array validation error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got["projectIds"], tc.want) {
+				t.Fatalf("projectIds = %#v, want %#v", got["projectIds"], tc.want)
+			}
+		})
+	}
+}
+
 func TestParamSchemaValidationHandlesNil(t *testing.T) {
 	schema := ParamSchema{Fields: []ParamField{{Name: "required", Required: true, Type: reflect.String}}}
 	for name, request := range map[string]mcp.CallToolRequest{
