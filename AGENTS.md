@@ -10,7 +10,7 @@ The CLI authenticates with an organization Admin API key from `OPENAI_API_KEY`. 
 
 ## Go and common checks
 
-The module minimum is Go 1.25.5 (`go.mod`). Use a supported, patched Go toolchain for development. Use repository Taskfile targets where available:
+The module minimum is Go 1.26.0 (`go.mod`). Use a supported, patched Go toolchain for development. Use repository Taskfile targets where available:
 
 - Build: `task build` or `go build -v ./...`
 - Test: `task test` or `go test -v -coverprofile=coverage.out -timeout=120s -parallel=10 ./...`

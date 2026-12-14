@@ -6,7 +6,7 @@
 
 ## Install
 
-The module requires Go 1.25.5 or newer. Use a supported, patched toolchain; the release and regression workflows use Go 1.27.x. To install the latest **released** CLI:
+Building this checkout requires Go 1.26.0 or newer. Use a supported, patched toolchain; the release and regression workflows use Go 1.27.x. To install the latest **released** CLI:
 
 ```sh
 go install github.com/klauern/openai-orgs/cmd/openai-orgs@latest
