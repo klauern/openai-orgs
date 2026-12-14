@@ -41,6 +41,8 @@ func TestCLIRegression(t *testing.T) {
 	}{
 		{name: "required api key value", args: []string{"--api-key"}, wantStatus: 1, contains: "api-key"},
 		{name: "top-level help", args: []string{"--help"}, wantStatus: 0, contains: "CLI for OpenAI Platform Management API"},
+		{name: "version without credentials", args: []string{"--version"}, wantStatus: 0, contains: "openai-orgs version " + Version},
+		{name: "nested help alias", args: []string{"usage", "completions", "-h"}, wantStatus: 0, contains: "--project-id"},
 		{name: "empty environment key", args: []string{"projects", "list"}, wantStatus: 1, contains: "non-empty API key"},
 		{name: "blank explicit key", args: []string{"--api-key", " ", "projects", "list"}, wantStatus: 1, contains: "non-empty API key"},
 		{name: "invalid command format", args: []string{"--api-key", "test-only", "audit-logs", "-o", "yaml"}, wantStatus: 1, contains: "invalid output format"},
