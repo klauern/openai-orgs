@@ -1,6 +1,8 @@
 package openaiorgs
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -118,6 +120,31 @@ func TestClientTransportAndMalformedSuccessErrors(t *testing.T) {
 				t.Fatalf("expected decode error without payload, got %v", err)
 			}
 		})
+	}
+}
+
+func TestPublicClientPreservesTransportAndDecodeCauses(t *testing.T) {
+	h := newTestHelper(t)
+	defer h.cleanup()
+
+	httpmock.RegisterResponder("GET", testBaseURL+AdminAPIKeysEndpoint,
+		httpmock.NewErrorResponder(http.ErrServerClosed))
+	_, err := h.client.ListAdminAPIKeys(0, "")
+	if !errors.Is(err, http.ErrServerClosed) {
+		t.Fatalf("errors.Is(%v, http.ErrServerClosed) = false", err)
+	}
+
+	httpmock.RegisterResponder("GET", testBaseURL+AdminAPIKeysEndpoint, func(req *http.Request) (*http.Response, error) {
+		resp, err := httpmock.NewStringResponder(http.StatusOK, `{"data":[invalid]}`)(req)
+		if err != nil {
+			return nil, err
+		}
+		resp.Header.Set("Content-Type", "application/json")
+		return resp, nil
+	})
+	_, err = h.client.ListAdminAPIKeys(0, "")
+	if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
+		t.Fatalf("errors.AsType[*json.SyntaxError](%v) failed", err)
 	}
 }
 

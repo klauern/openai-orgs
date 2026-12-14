@@ -130,7 +130,7 @@ func GetSingle[T any](client *resty.Client, endpoint string) (*T, error) {
 		ExpectContentType("application/json").
 		Get(endpoint)
 	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %v", err)
+		return nil, fmt.Errorf("error making GET request: %w", err)
 	}
 
 	if resp.IsError() {
@@ -140,7 +140,7 @@ func GetSingle[T any](client *resty.Client, endpoint string) (*T, error) {
 	var result T
 	err = json.Unmarshal(resp.Body(), &result)
 	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
+		return nil, fmt.Errorf("error unmarshaling response: %w", err)
 	}
 
 	return &result, nil
@@ -158,7 +158,7 @@ func Get[T any](client *resty.Client, endpoint string, queryParams map[string]st
 		ExpectContentType("application/json").
 		Get(endpoint)
 	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %v", err)
+		return nil, fmt.Errorf("error making GET request: %w", err)
 	}
 
 	if resp.IsError() {
@@ -168,7 +168,7 @@ func Get[T any](client *resty.Client, endpoint string, queryParams map[string]st
 	var listResp ListResponse[T]
 	err = json.Unmarshal(resp.Body(), &listResp)
 	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
+		return nil, fmt.Errorf("error unmarshaling response: %w", err)
 	}
 
 	return &listResp, nil
@@ -183,7 +183,7 @@ func Post[T any](client *resty.Client, endpoint string, body any) (*T, error) {
 		ExpectContentType("application/json").
 		Post(endpoint)
 	if err != nil {
-		return nil, fmt.Errorf("error making POST request: %v", err)
+		return nil, fmt.Errorf("error making POST request: %w", err)
 	}
 
 	if resp.IsError() {
@@ -193,7 +193,7 @@ func Post[T any](client *resty.Client, endpoint string, body any) (*T, error) {
 	var result T
 	err = json.Unmarshal(resp.Body(), &result)
 	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
+		return nil, fmt.Errorf("error unmarshaling response: %w", err)
 	}
 
 	return &result, nil
@@ -204,7 +204,7 @@ func Post[T any](client *resty.Client, endpoint string, body any) (*T, error) {
 func Delete(client *resty.Client, endpoint string) error {
 	resp, err := client.R().Delete(endpoint)
 	if err != nil {
-		return fmt.Errorf("error making DELETE request: %v", err)
+		return fmt.Errorf("error making DELETE request: %w", err)
 	}
 
 	if resp.IsError() {

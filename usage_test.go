@@ -1,6 +1,8 @@
 package openaiorgs
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -769,6 +771,31 @@ func TestUsageWithPagination(t *testing.T) {
 
 	if count != 2 {
 		t.Errorf("Expected 2 calls to GET %s, got %d", usageCompletionsEndpoint, count)
+	}
+}
+
+func TestUsagePublicCallsPreserveTransportAndDecodeCauses(t *testing.T) {
+	h := newTestHelper(t)
+	defer h.cleanup()
+
+	httpmock.RegisterResponder("GET", h.client.BaseURL+usageCompletionsEndpoint,
+		httpmock.NewErrorResponder(http.ErrServerClosed))
+	_, err := h.client.GetCompletionsUsage(nil)
+	if !errors.Is(err, http.ErrServerClosed) {
+		t.Fatalf("errors.Is(%v, http.ErrServerClosed) = false", err)
+	}
+
+	httpmock.RegisterResponder("GET", h.client.BaseURL+usageCompletionsEndpoint, func(req *http.Request) (*http.Response, error) {
+		resp, err := httpmock.NewStringResponder(http.StatusOK, `{"data":[invalid]}`)(req)
+		if err != nil {
+			return nil, err
+		}
+		resp.Header.Set("Content-Type", "application/json")
+		return resp, nil
+	})
+	_, err = h.client.GetCompletionsUsage(nil)
+	if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
+		t.Fatalf("errors.AsType[*json.SyntaxError](%v) failed", err)
 	}
 }
 
