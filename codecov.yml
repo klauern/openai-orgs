@@ -1,2 +1,2 @@
-ignore:
-  - cmd/*
+# Measure the entire module, including the CLI and MCP executables.
+ignore: []
