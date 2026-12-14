@@ -28,6 +28,8 @@ This is a Go CLI tool and API client for managing OpenAI Platform Administration
 - Use the module's Go version in `go.mod` as the minimum. Tool-specific Go versions are declared in `.github/workflows/`.
 - Use the `Taskfile.yml` tasks for local checks. The release workflow runs GoReleaser for Linux, macOS and Windows; see `.goreleaser.yaml` for the binaries included.
 - Test CLI behavior through the real command actions using `cmd/cmd_test_helpers.go` and mocked HTTP responses. Do not duplicate production handlers in tests.
+- The standard test job checks the consumer minimum in `go.mod`. Release builds and the race/vulnerability workflow use the latest Go 1.27 patch. Update both workflows together when changing the release runtime.
+- Regression checks run on relevant PRs, Monday at 08:23 UTC and on demand. They share one 15-minute Linux job to limit cost. The PR author or, for scheduled failures, the repository maintainer should reproduce with `go test -race ./...` and `go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...`. Triage reachable findings privately before release. Do not require this path-filtered check on every PR.
 
 ## Architecture Overview
 
