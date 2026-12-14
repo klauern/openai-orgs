@@ -774,6 +774,7 @@ func TestUsageErrorHandling(t *testing.T) {
 		usageImagesEndpoint,
 		usageAudioSpeechesEndpoint,
 		usageAudioTranscriptionsEndpoint,
+		usageVectorStoresEndpoint,
 		usageCodeInterpreterEndpoint,
 		usageCostsEndpoint,
 	}
@@ -874,6 +875,8 @@ func TestUsageErrorHandling(t *testing.T) {
 						_, err = h.client.GetAudioSpeechesUsage(queryParams)
 					case usageAudioTranscriptionsEndpoint:
 						_, err = h.client.GetAudioTranscriptionsUsage(queryParams)
+					case usageVectorStoresEndpoint:
+						_, err = h.client.GetVectorStoresUsage(queryParams)
 					case usageCodeInterpreterEndpoint:
 						_, err = h.client.GetCodeInterpreterUsage(queryParams)
 					case usageCostsEndpoint:
@@ -891,6 +894,125 @@ func TestUsageErrorHandling(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestUsageResponsesAcceptJSONCharsetAcrossEndpoints(t *testing.T) {
+	endpoints := []struct {
+		path string
+		get  func(*Client) error
+	}{
+		{usageCompletionsEndpoint, func(c *Client) error { _, err := c.GetCompletionsUsage(nil); return err }},
+		{usageEmbeddingsEndpoint, func(c *Client) error { _, err := c.GetEmbeddingsUsage(nil); return err }},
+		{usageModerationsEndpoint, func(c *Client) error { _, err := c.GetModerationsUsage(nil); return err }},
+		{usageImagesEndpoint, func(c *Client) error { _, err := c.GetImagesUsage(nil); return err }},
+		{usageAudioSpeechesEndpoint, func(c *Client) error { _, err := c.GetAudioSpeechesUsage(nil); return err }},
+		{usageAudioTranscriptionsEndpoint, func(c *Client) error { _, err := c.GetAudioTranscriptionsUsage(nil); return err }},
+		{usageVectorStoresEndpoint, func(c *Client) error { _, err := c.GetVectorStoresUsage(nil); return err }},
+		{usageCodeInterpreterEndpoint, func(c *Client) error { _, err := c.GetCodeInterpreterUsage(nil); return err }},
+		{usageCostsEndpoint, func(c *Client) error { _, err := c.GetCostsUsage(nil); return err }},
+	}
+
+	for _, endpoint := range endpoints {
+		t.Run(endpoint.path, func(t *testing.T) {
+			h := newTestHelper(t)
+			defer h.cleanup()
+			httpmock.RegisterResponder("GET", h.client.BaseURL+endpoint.path, func(req *http.Request) (*http.Response, error) {
+				response := httpmock.NewStringResponse(http.StatusOK, `{"object":"list","data":[],"has_more":false}`)
+				response.Header.Set("Content-Type", "Application/JSON; charset=utf-8")
+				return response, nil
+			})
+			if err := endpoint.get(h.client); err != nil {
+				t.Fatalf("expected JSON response with charset to decode, got %v", err)
+			}
+		})
+	}
+}
+
+func TestCompletionsUsagePreservesPublishedDimensions(t *testing.T) {
+	h := newTestHelper(t)
+	defer h.cleanup()
+	body := `{
+		"object": "page",
+		"data": [{
+			"object": "bucket",
+			"start_time": 1,
+			"end_time": 2,
+			"results": [{
+				"object": "organization.usage.completions.result",
+				"input_tokens": 10,
+				"input_cached_tokens": 2,
+				"input_cache_write_tokens": 3,
+				"input_cache_write_30m_tokens": 7,
+				"input_cache_write_12h_tokens": 1,
+				"input_uncached_tokens": 5,
+				"output_tokens": 4,
+				"input_text_tokens": 5,
+				"output_text_tokens": 4,
+				"input_cached_text_tokens": 2,
+				"input_audio_tokens": 6,
+				"input_cached_audio_tokens": 1,
+				"output_audio_tokens": 2,
+				"input_image_tokens": 3,
+				"input_cached_image_tokens": 1,
+				"output_image_tokens": 1,
+				"num_model_requests": 1,
+				"project_id": null,
+				"user_id": null,
+				"api_key_id": null,
+				"model": null,
+				"batch": null,
+				"service_tier": "priority",
+				"api_source": "agents_api",
+				"completion_window": "8h"
+			}, {
+				"object": "organization.usage.completions.result",
+				"input_tokens": 5,
+				"output_tokens": 1,
+				"num_model_requests": 1,
+				"input_cache_write_30m_tokens": null,
+				"service_tier": null,
+				"api_source": null,
+				"completion_window": null
+			}]
+		}],
+		"has_more": false,
+		"next_page": ""
+	}`
+	httpmock.RegisterResponder("GET", h.client.BaseURL+usageCompletionsEndpoint, func(req *http.Request) (*http.Response, error) {
+		response := httpmock.NewStringResponse(http.StatusOK, body)
+		response.Header.Set("Content-Type", "application/json")
+		return response, nil
+	})
+	resp, err := h.client.GetCompletionsUsage(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Data) != 1 || len(resp.Data[0].Results) != 2 {
+		t.Fatal("expected two usage results in one bucket")
+	}
+	older := resp.Data[0].Results[1]
+	if older.InputCacheWrite30mTokens != nil || older.ServiceTier != nil || older.APISource != nil || older.CompletionWindow != nil {
+		t.Fatalf("nullable usage dimensions should remain nil: %+v", older)
+	}
+	result := resp.Data[0].Results[0]
+	if result.InputCacheWriteTokens != 3 || result.InputCacheWrite30mTokens == nil || *result.InputCacheWrite30mTokens != 7 || result.InputCacheWrite12hTokens != 1 {
+		t.Fatalf("cache-write counters not preserved: %+v", result)
+	}
+	if result.InputAudioTokens != 6 || result.InputCachedAudioTokens != 1 || result.OutputAudioTokens != 2 || result.InputImageTokens != 3 || result.InputCachedImageTokens != 1 || result.OutputImageTokens != 1 {
+		t.Fatalf("audio/image counters not preserved: %+v", result)
+	}
+	if result.ServiceTier == nil || *result.ServiceTier != "priority" {
+		t.Fatalf("service_tier not decoded: %+v", result.ServiceTier)
+	}
+	if result.APISource == nil || *result.APISource != "agents_api" {
+		t.Fatalf("api_source not decoded: %+v", result.APISource)
+	}
+	if result.CompletionWindow == nil || *result.CompletionWindow != "8h" {
+		t.Fatalf("completion_window not decoded: %+v", result.CompletionWindow)
+	}
+	if result.Batch != nil {
+		t.Fatalf("nullable batch was not preserved: %#v", result.Batch)
 	}
 }
 
