@@ -20,9 +20,9 @@ func TestRegisteredProjectToolValidationAndAPIError(t *testing.T) {
 		{"bad activeOnly", map[string]any{"activeOnly": "sometimes"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, cleanup := newToolTestClient(t)
+			client, cleanup := newToolTestClient(t)
 			defer cleanup()
-			s, ctx := setupToolServer(t)
+			s, ctx := setupToolServer(t, client)
 			resp := callTool(t, s, ctx, "list_projects", tt.args)
 			if _, ok := resp.(mcp.JSONRPCError); !ok {
 				t.Fatalf("expected registered-tool validation error, got %T", resp)
@@ -33,10 +33,10 @@ func TestRegisteredProjectToolValidationAndAPIError(t *testing.T) {
 		})
 	}
 
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 	httpmock.RegisterResponder("GET", "=~.*/organization/projects.*", httpmock.NewStringResponder(http.StatusInternalServerError, "synthetic failure"))
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "list_projects", map[string]any{"limit": float64(7), "after": "proj_cursor", "activeOnly": false})
 	if errResp, ok := resp.(mcp.JSONRPCError); !ok || !strings.Contains(errResp.Error.Message, "status code 500") {
 		t.Fatalf("expected surfaced API error, got %#v", resp)
@@ -44,14 +44,14 @@ func TestRegisteredProjectToolValidationAndAPIError(t *testing.T) {
 }
 
 func TestRegisteredListInvitesPagination(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 	var got url.Values
 	httpmock.RegisterResponder("GET", "=~.*/organization/invites.*", func(req *http.Request) (*http.Response, error) {
 		got = req.URL.Query()
 		return httpmock.NewJsonResponse(http.StatusOK, emptyListResponse)
 	})
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "list_invites", map[string]any{"limit": float64(13), "after": "inv_cursor"})
 	assertToolSuccess(t, resp)
 	if got.Get("limit") != "13" || got.Get("after") != "inv_cursor" {
@@ -91,10 +91,10 @@ func TestRegisteredToolAPIErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.tool, func(t *testing.T) {
-			_, cleanup := newToolTestClient(t)
+			client, cleanup := newToolTestClient(t)
 			defer cleanup()
 			httpmock.RegisterResponder(tt.method, "=~.*"+tt.path, httpmock.NewStringResponder(http.StatusInternalServerError, "synthetic failure"))
-			s, ctx := setupToolServer(t)
+			s, ctx := setupToolServer(t, client)
 			resp := callTool(t, s, ctx, tt.tool, tt.args)
 			if errResp, ok := resp.(mcp.JSONRPCError); !ok || !strings.Contains(errResp.Error.Message, "status code 500") {
 				t.Fatalf("expected API error for %s, got %#v", tt.tool, resp)
@@ -109,7 +109,7 @@ func TestRegisteredUsageTypesSurfaceAPIErrors(t *testing.T) {
 		"audio_transcriptions", "vector_stores", "code_interpreter", "costs",
 	} {
 		t.Run(usageType, func(t *testing.T) {
-			_, cleanup := newToolTestClient(t)
+			client, cleanup := newToolTestClient(t)
 			defer cleanup()
 			endpoint := "/organization/usage/" + usageType
 			switch usageType {
@@ -119,7 +119,7 @@ func TestRegisteredUsageTypesSurfaceAPIErrors(t *testing.T) {
 				endpoint = "/organization/costs"
 			}
 			httpmock.RegisterResponder("GET", "=~.*"+endpoint+".*", httpmock.NewStringResponder(http.StatusInternalServerError, "synthetic failure"))
-			s, ctx := setupToolServer(t)
+			s, ctx := setupToolServer(t, client)
 			resp := callTool(t, s, ctx, "get_usage", map[string]any{"type": usageType})
 			if errResp, ok := resp.(mcp.JSONRPCError); !ok || !strings.Contains(errResp.Error.Message, "status code 500") {
 				t.Fatalf("expected usage API error for %s, got %#v", usageType, resp)

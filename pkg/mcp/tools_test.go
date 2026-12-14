@@ -120,7 +120,7 @@ func TestListProjectsHandler(t *testing.T) {
 			if tc.mockFn != nil {
 				tc.mockFn(mock)
 			}
-			ctx := context.Background()
+			ctx := t.Context()
 			res, err := handlerForTest(ctx, mock, tc.args)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("error = %v, wantErr %v", err, tc.wantErr)
@@ -153,7 +153,7 @@ func TestGenericToolHandler_NoAuthToken(t *testing.T) {
 		schema,
 	)
 	// Call with a context that has NO auth token set
-	ctx := context.Background()
+	ctx := t.Context()
 	req := mcp.CallToolRequest{}
 	_, err := handler(ctx, req)
 	if err == nil {

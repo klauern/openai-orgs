@@ -28,6 +28,10 @@ type templateHandler func(ctx context.Context, client *openaiorgs.Client, uri *R
 
 // AddResourceTemplates adds resource template capabilities to the MCP server
 func AddResourceTemplates(s *server.MCPServer) {
+	addResourceTemplates(s, defaultClientFactory)
+}
+
+func addResourceTemplates(s *server.MCPServer, newClient clientFactory) {
 	templates := []struct {
 		path     string
 		name     string
@@ -74,13 +78,12 @@ func AddResourceTemplates(s *server.MCPServer) {
 		)
 
 		// Create a closure to capture the handler and MIME type
-		handler := createTemplateHandler(t.handler, t.mimeType)
+		handler := createTemplateHandlerWithFactory(t.handler, t.mimeType, newClient)
 		s.AddResourceTemplate(template, handler)
 	}
 }
 
-// createTemplateHandler creates a standard MCP handler from our template handler
-func createTemplateHandler(h templateHandler, mimeType string) func(context.Context, mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
+func createTemplateHandlerWithFactory(h templateHandler, mimeType string, newClient clientFactory) func(context.Context, mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
 	return func(ctx context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
 		token, ok := ctx.Value(authToken{}).(string)
 		if !ok || token == "" {
@@ -92,7 +95,7 @@ func createTemplateHandler(h templateHandler, mimeType string) func(context.Cont
 			return nil, fmt.Errorf("invalid URI: %w", err)
 		}
 
-		client := newToolClient(token)
+		client := newClient(token)
 		client.SetRequestContext(ctx)
 
 		data, err := h(ctx, client, uri)

@@ -14,25 +14,15 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-// newToolTestClient sets up an httpmock-backed client and overrides the
-// package-level newToolClient factory so that GenericToolHandler (and therefore
-// every lambda registered via AddTools) uses the mocked client.
-//
+// newToolTestClient sets up an httpmock-backed client for a server-scoped factory.
 // Callers MUST defer the returned cleanup function.
-// Tests using this helper must NOT call t.Parallel().
 func newToolTestClient(t *testing.T) (*openaiorgs.Client, func()) {
 	t.Helper()
 	client := openaiorgs.NewClient("https://api.openai.com/v1", "test-token")
 	client.SetRetryCount(0)
 	httpmock.ActivateNonDefault(client.GetHTTPClient())
 
-	origFactory := newToolClient
-	newToolClient = func(token string) *openaiorgs.Client {
-		return client
-	}
-
 	cleanup := func() {
-		newToolClient = origFactory
 		httpmock.DeactivateAndReset()
 	}
 	return client, cleanup
@@ -73,11 +63,10 @@ func assertToolSuccess(t *testing.T, resp mcp.JSONRPCMessage) {
 
 // setupToolServer creates an MCPServer with all tools registered and returns
 // a context with an auth token set.
-func setupToolServer(t *testing.T) (*server.MCPServer, context.Context) {
+func setupToolServer(t *testing.T, client *openaiorgs.Client) (*server.MCPServer, context.Context) {
 	t.Helper()
-	s := server.NewMCPServer("test", "1.0", server.WithToolCapabilities(false))
-	AddTools(s)
-	ctx := context.WithValue(context.Background(), authToken{}, "test-token")
+	s := newMCPServer(t.Context(), func(string) *openaiorgs.Client { return client })
+	ctx := context.WithValue(t.Context(), authToken{}, "test-token")
 	return s, ctx
 }
 
@@ -101,7 +90,7 @@ func TestGenericToolHandler_Success(t *testing.T) {
 		ParamSchema{},
 	)
 
-	ctx := context.WithValue(context.Background(), authToken{}, "test-token")
+	ctx := context.WithValue(t.Context(), authToken{}, "test-token")
 	req := mcp.CallToolRequest{}
 	result, err := handler(ctx, req)
 	if err != nil {
@@ -127,7 +116,7 @@ func TestGenericToolHandler_ValidationError(t *testing.T) {
 		},
 	)
 
-	ctx := context.WithValue(context.Background(), authToken{}, "test-token")
+	ctx := context.WithValue(t.Context(), authToken{}, "test-token")
 	req := mcp.CallToolRequest{}
 	req.Params.Arguments = map[string]any{} // missing required field
 	_, err := handler(ctx, req)
@@ -153,7 +142,7 @@ func TestToolHandler_ListProjects(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, cleanup := newToolTestClient(t)
+			client, cleanup := newToolTestClient(t)
 			defer cleanup()
 
 			var requestURL string
@@ -162,7 +151,7 @@ func TestToolHandler_ListProjects(t *testing.T) {
 				return httpmock.NewJsonResponse(200, emptyListResponse)
 			})
 
-			s, ctx := setupToolServer(t)
+			s, ctx := setupToolServer(t, client)
 			resp := callTool(t, s, ctx, "list_projects", tt.arguments)
 			assertToolSuccess(t, resp)
 
@@ -182,7 +171,7 @@ func TestToolHandler_ListProjects(t *testing.T) {
 }
 
 func TestToolHandler_CreateProject(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("POST", "=~.*/organization/projects$",
@@ -190,13 +179,13 @@ func TestToolHandler_CreateProject(t *testing.T) {
 			"id": "proj-1", "object": "organization.project", "name": "test",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "create_project", map[string]any{"name": "test"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_RetrieveProject(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/projects/proj-1$",
@@ -204,13 +193,13 @@ func TestToolHandler_RetrieveProject(t *testing.T) {
 			"id": "proj-1", "object": "organization.project", "name": "test",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "retrieve_project", map[string]any{"id": "proj-1"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_ModifyProject(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("POST", "=~.*/organization/projects/proj-1$",
@@ -218,13 +207,13 @@ func TestToolHandler_ModifyProject(t *testing.T) {
 			"id": "proj-1", "object": "organization.project", "name": "renamed",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "modify_project", map[string]any{"id": "proj-1", "name": "renamed"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_ArchiveProject(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("POST", "=~.*/organization/projects/proj-1/archive$",
@@ -232,25 +221,25 @@ func TestToolHandler_ArchiveProject(t *testing.T) {
 			"id": "proj-1", "object": "organization.project", "name": "test", "status": "archived",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "archive_project", map[string]any{"id": "proj-1"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_ListProjectUsers(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/projects/proj-1/users.*",
 		httpmock.NewJsonResponderOrPanic(200, emptyListResponse))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "list_project_users", map[string]any{"projectId": "proj-1"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_AddProjectUser(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("POST", "=~.*/organization/projects/proj-1/users$",
@@ -258,7 +247,7 @@ func TestToolHandler_AddProjectUser(t *testing.T) {
 			"object": "organization.project.user", "id": "user-1", "role": "member",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "add_project_user", map[string]any{
 		"projectId": "proj-1", "userId": "user-1", "role": "member",
 	})
@@ -266,13 +255,13 @@ func TestToolHandler_AddProjectUser(t *testing.T) {
 }
 
 func TestToolHandler_RemoveProjectUser(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("DELETE", "=~.*/organization/projects/proj-1/users/user-1$",
 		httpmock.NewJsonResponderOrPanic(200, map[string]any{}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "remove_project_user", map[string]any{
 		"projectId": "proj-1", "userId": "user-1",
 	})
@@ -280,7 +269,7 @@ func TestToolHandler_RemoveProjectUser(t *testing.T) {
 }
 
 func TestToolHandler_RetrieveProjectUser(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/projects/proj-1/users/user-1$",
@@ -288,7 +277,7 @@ func TestToolHandler_RetrieveProjectUser(t *testing.T) {
 			"object": "organization.project.user", "id": "user-1", "role": "member",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "retrieve_project_user", map[string]any{
 		"projectId": "proj-1", "userId": "user-1",
 	})
@@ -296,7 +285,7 @@ func TestToolHandler_RetrieveProjectUser(t *testing.T) {
 }
 
 func TestToolHandler_ModifyProjectUser(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("POST", "=~.*/organization/projects/proj-1/users/user-1$",
@@ -304,7 +293,7 @@ func TestToolHandler_ModifyProjectUser(t *testing.T) {
 			"object": "organization.project.user", "id": "user-1", "role": "owner",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "modify_project_user", map[string]any{
 		"projectId": "proj-1", "userId": "user-1", "role": "owner",
 	})
@@ -312,25 +301,25 @@ func TestToolHandler_ModifyProjectUser(t *testing.T) {
 }
 
 func TestToolHandler_ListProjectApiKeys(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/projects/proj-1/api_keys.*",
 		httpmock.NewJsonResponderOrPanic(200, emptyListResponse))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "list_project_api_keys", map[string]any{"projectId": "proj-1"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_DeleteProjectApiKey(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("DELETE", "=~.*/organization/projects/proj-1/api_keys/key-1$",
 		httpmock.NewJsonResponderOrPanic(200, map[string]any{}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "delete_project_api_key", map[string]any{
 		"projectId": "proj-1", "apiKeyId": "key-1",
 	})
@@ -338,7 +327,7 @@ func TestToolHandler_DeleteProjectApiKey(t *testing.T) {
 }
 
 func TestToolHandler_RetrieveProjectApiKey(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/projects/proj-1/api_keys/key-1$",
@@ -346,7 +335,7 @@ func TestToolHandler_RetrieveProjectApiKey(t *testing.T) {
 			"object": "organization.project.api_key", "id": "key-1",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "retrieve_project_api_key", map[string]any{
 		"projectId": "proj-1", "apiKeyId": "key-1",
 	})
@@ -354,19 +343,19 @@ func TestToolHandler_RetrieveProjectApiKey(t *testing.T) {
 }
 
 func TestToolHandler_ListProjectServiceAccounts(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/projects/proj-1/service_accounts.*",
 		httpmock.NewJsonResponderOrPanic(200, emptyListResponse))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "list_project_service_accounts", map[string]any{"projectId": "proj-1"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_CreateProjectServiceAccount(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("POST", "=~.*/organization/projects/proj-1/service_accounts$",
@@ -375,7 +364,7 @@ func TestToolHandler_CreateProjectServiceAccount(t *testing.T) {
 			"api_key": map[string]any{"id": "key-1", "value": "sk-secret-one-time-key"},
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "create_project_service_account", map[string]any{
 		"projectId": "proj-1", "name": "test-sa",
 	})
@@ -390,13 +379,13 @@ func TestToolHandler_CreateProjectServiceAccount(t *testing.T) {
 }
 
 func TestToolHandler_DeleteProjectServiceAccount(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("DELETE", "=~.*/organization/projects/proj-1/service_accounts/sa-1$",
 		httpmock.NewJsonResponderOrPanic(200, map[string]any{}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "delete_project_service_account", map[string]any{
 		"projectId": "proj-1", "serviceAccountId": "sa-1",
 	})
@@ -404,7 +393,7 @@ func TestToolHandler_DeleteProjectServiceAccount(t *testing.T) {
 }
 
 func TestToolHandler_RetrieveProjectServiceAccount(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/projects/proj-1/service_accounts/sa-1$",
@@ -412,7 +401,7 @@ func TestToolHandler_RetrieveProjectServiceAccount(t *testing.T) {
 			"object": "organization.project.service_account", "id": "sa-1", "name": "test-sa",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "retrieve_project_service_account", map[string]any{
 		"projectId": "proj-1", "serviceAccountId": "sa-1",
 	})
@@ -422,26 +411,26 @@ func TestToolHandler_RetrieveProjectServiceAccount(t *testing.T) {
 func TestToolHandler_MissingToken(t *testing.T) {
 	s := server.NewMCPServer("test", "1.0", server.WithToolCapabilities(false))
 	AddTools(s)
-	resp := callTool(t, s, context.Background(), "list_projects", map[string]any{})
+	resp := callTool(t, s, t.Context(), "list_projects", map[string]any{})
 	if _, ok := resp.(mcp.JSONRPCError); !ok {
 		t.Fatalf("expected registered tool to return missing-token error, got %T (%#v)", resp, resp)
 	}
 }
 
 func TestToolHandler_ListUsers(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/users.*",
 		httpmock.NewJsonResponderOrPanic(200, emptyListResponse))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "list_users", map[string]any{})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_RetrieveUser(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/users/user-1$",
@@ -449,25 +438,25 @@ func TestToolHandler_RetrieveUser(t *testing.T) {
 			"object": "organization.user", "id": "user-1", "name": "Test User",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "retrieve_user", map[string]any{"userId": "user-1"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_DeleteUser(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("DELETE", "=~.*/organization/users/user-1$",
 		httpmock.NewJsonResponderOrPanic(200, map[string]any{}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "delete_user", map[string]any{"userId": "user-1"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_ModifyUserRole(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("POST", "=~.*/organization/users/user-1$",
@@ -475,7 +464,7 @@ func TestToolHandler_ModifyUserRole(t *testing.T) {
 			"object": "organization.user", "id": "user-1", "role": "owner",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "modify_user_role", map[string]any{
 		"userId": "user-1", "role": "owner",
 	})
@@ -483,19 +472,19 @@ func TestToolHandler_ModifyUserRole(t *testing.T) {
 }
 
 func TestToolHandler_ListInvites(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/invites.*",
 		httpmock.NewJsonResponderOrPanic(200, emptyListResponse))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "list_invites", map[string]any{})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_CreateInvite(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("POST", "=~.*/organization/invites$",
@@ -503,7 +492,7 @@ func TestToolHandler_CreateInvite(t *testing.T) {
 			"object": "organization.invite", "id": "inv-1", "email": "test@example.com", "role": "member",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "create_invite", map[string]any{
 		"email": "test@example.com", "role": "member",
 	})
@@ -511,7 +500,7 @@ func TestToolHandler_CreateInvite(t *testing.T) {
 }
 
 func TestToolHandler_RetrieveInvite(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/invites/inv-1$",
@@ -519,25 +508,25 @@ func TestToolHandler_RetrieveInvite(t *testing.T) {
 			"object": "organization.invite", "id": "inv-1", "email": "test@example.com",
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "retrieve_invite", map[string]any{"inviteId": "inv-1"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_DeleteInvite(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("DELETE", "=~.*/organization/invites/inv-1$",
 		httpmock.NewJsonResponderOrPanic(200, map[string]any{}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "delete_invite", map[string]any{"inviteId": "inv-1"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_GetUsage_Completions(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/usage/completions.*",
@@ -545,13 +534,13 @@ func TestToolHandler_GetUsage_Completions(t *testing.T) {
 			"object": "page", "data": []any{},
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{"type": "completions"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_GetUsage_Embeddings(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/usage/embeddings.*",
@@ -559,13 +548,13 @@ func TestToolHandler_GetUsage_Embeddings(t *testing.T) {
 			"object": "page", "data": []any{},
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{"type": "embeddings"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_GetUsage_Moderations(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/usage/moderations.*",
@@ -573,13 +562,13 @@ func TestToolHandler_GetUsage_Moderations(t *testing.T) {
 			"object": "page", "data": []any{},
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{"type": "moderations"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_GetUsage_Images(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/usage/images.*",
@@ -587,13 +576,13 @@ func TestToolHandler_GetUsage_Images(t *testing.T) {
 			"object": "page", "data": []any{},
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{"type": "images"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_GetUsage_AudioSpeeches(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/usage/audio_speeches.*",
@@ -601,13 +590,13 @@ func TestToolHandler_GetUsage_AudioSpeeches(t *testing.T) {
 			"object": "page", "data": []any{},
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{"type": "audio_speeches"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_GetUsage_AudioTranscriptions(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/usage/audio_transcriptions.*",
@@ -615,13 +604,13 @@ func TestToolHandler_GetUsage_AudioTranscriptions(t *testing.T) {
 			"object": "page", "data": []any{},
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{"type": "audio_transcriptions"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_GetUsage_VectorStores(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/usage/vector_stores.*",
@@ -629,13 +618,13 @@ func TestToolHandler_GetUsage_VectorStores(t *testing.T) {
 			"object": "page", "data": []any{},
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{"type": "vector_stores"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_GetUsage_CodeInterpreter(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/usage/code_interpreter.*",
@@ -643,13 +632,13 @@ func TestToolHandler_GetUsage_CodeInterpreter(t *testing.T) {
 			"object": "page", "data": []any{},
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{"type": "code_interpreter"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_GetUsage_Costs(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/costs.*",
@@ -657,16 +646,16 @@ func TestToolHandler_GetUsage_Costs(t *testing.T) {
 			"object": "page", "data": []any{},
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{"type": "costs"})
 	assertToolSuccess(t, resp)
 }
 
 func TestToolHandler_GetUsage_UnsupportedType(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{"type": "invalid_type"})
 	// This should return an error response
 	if _, ok := resp.(mcp.JSONRPCError); !ok {
@@ -675,7 +664,7 @@ func TestToolHandler_GetUsage_UnsupportedType(t *testing.T) {
 }
 
 func TestToolHandler_GetUsage_WithTimeParams(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 
 	httpmock.RegisterResponder("GET", "=~.*/organization/usage/completions.*",
@@ -683,7 +672,7 @@ func TestToolHandler_GetUsage_WithTimeParams(t *testing.T) {
 			"object": "page", "data": []any{},
 		}))
 
-	s, ctx := setupToolServer(t)
+	s, ctx := setupToolServer(t, client)
 	resp := callTool(t, s, ctx, "get_usage", map[string]any{
 		"type":      "completions",
 		"startTime": "2024-01-01T00:00:00Z",

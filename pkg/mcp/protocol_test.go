@@ -50,7 +50,7 @@ func TestMCPProtocolToolDiscoveryDeclaresRequiredInputs(t *testing.T) {
 	s := server.NewMCPServer("test", "1.0", server.WithToolCapabilities(false))
 	AddTools(s)
 
-	response := protocolRequest(t, s, context.Background(), 1, "tools/list", map[string]any{})
+	response := protocolRequest(t, s, t.Context(), 1, "tools/list", map[string]any{})
 	var result struct {
 		Result struct {
 			Tools []struct {
@@ -113,7 +113,7 @@ func TestMCPProtocolResourceDiscoveryAndRead(t *testing.T) {
 		return []mcp.ResourceContents{&mcp.TextResourceContents{URI: req.Params.URI, MIMEType: "text/plain", Text: "protocol resource"}}, nil
 	})
 
-	list := protocolRequest(t, s, context.Background(), 1, "resources/list", map[string]any{})
+	list := protocolRequest(t, s, t.Context(), 1, "resources/list", map[string]any{})
 	var listed struct {
 		Result struct {
 			Resources []struct {
@@ -126,7 +126,7 @@ func TestMCPProtocolResourceDiscoveryAndRead(t *testing.T) {
 		t.Fatalf("resources/list returned %#v, want %q", listed.Result.Resources, uri)
 	}
 
-	read := protocolRequest(t, s, context.Background(), 2, "resources/read", map[string]any{"uri": uri})
+	read := protocolRequest(t, s, t.Context(), 2, "resources/read", map[string]any{"uri": uri})
 	var contents struct {
 		Result struct {
 			Contents []struct {
@@ -142,10 +142,8 @@ func TestMCPProtocolResourceDiscoveryAndRead(t *testing.T) {
 }
 
 func TestMCPProtocolResourceRequiresAuthToken(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s := NewMCPServer(ctx)
-	response := protocolRequest(t, s, context.Background(), 1, "resources/read", map[string]any{"uri": "openai-orgs://active-projects"})
+	s := NewMCPServer(t.Context())
+	response := protocolRequest(t, s, t.Context(), 1, "resources/read", map[string]any{"uri": "openai-orgs://active-projects"})
 	if response == nil {
 		t.Fatal("expected an error response for an unauthenticated resource read")
 	}
@@ -159,7 +157,7 @@ func TestMCPProtocolResourceRequiresAuthToken(t *testing.T) {
 }
 
 func TestMCPProtocolCancellationCancelsRegisteredToolHTTP(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
+	client, cleanup := newToolTestClient(t)
 	defer cleanup()
 	entered := make(chan struct{})
 	httpmock.RegisterResponder("GET", "=~.*/organization/projects.*", func(request *http.Request) (*http.Response, error) {
@@ -168,7 +166,7 @@ func TestMCPProtocolCancellationCancelsRegisteredToolHTTP(t *testing.T) {
 		return nil, request.Context().Err()
 	})
 
-	s, baseCtx := setupToolServer(t)
+	s, baseCtx := setupToolServer(t, client)
 	ctx, cancel := context.WithCancel(baseCtx)
 	request, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -198,17 +196,15 @@ func TestMCPProtocolCancellationCancelsRegisteredToolHTTP(t *testing.T) {
 
 func TestMCPProtocolNotificationHasNoResponse(t *testing.T) {
 	s := server.NewMCPServer("test", "1.0")
-	response := protocolRequest(t, s, context.Background(), nil, "notifications/initialized", nil)
+	response := protocolRequest(t, s, t.Context(), nil, "notifications/initialized", nil)
 	if response != nil {
 		t.Fatalf("notification unexpectedly produced a response: %#v", response)
 	}
 }
 
 func TestMCPProtocolDoesNotAdvertiseResourceSubscriptions(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	s := NewMCPServer(ctx)
-	response := protocolRequest(t, s, context.Background(), 1, "initialize", map[string]any{
+	s := NewMCPServer(t.Context())
+	response := protocolRequest(t, s, t.Context(), 1, "initialize", map[string]any{
 		"protocolVersion": "2024-11-05",
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "test", "version": "1"},

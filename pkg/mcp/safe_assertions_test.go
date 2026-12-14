@@ -8,7 +8,7 @@ import (
 
 func TestAuthTokenFromContext(t *testing.T) {
 	t.Run("nil context value", func(t *testing.T) {
-		ctx := context.Background()
+		ctx := t.Context()
 		_, err := authTokenFromContext(ctx)
 		if err == nil {
 			t.Fatal("expected error for nil context value")
@@ -19,7 +19,7 @@ func TestAuthTokenFromContext(t *testing.T) {
 	})
 
 	t.Run("wrong type", func(t *testing.T) {
-		ctx := context.WithValue(context.Background(), authToken{}, 12345)
+		ctx := context.WithValue(t.Context(), authToken{}, 12345)
 		_, err := authTokenFromContext(ctx)
 		if err == nil {
 			t.Fatal("expected error for wrong type")
@@ -30,7 +30,7 @@ func TestAuthTokenFromContext(t *testing.T) {
 	})
 
 	t.Run("empty string", func(t *testing.T) {
-		ctx := context.WithValue(context.Background(), authToken{}, "")
+		ctx := context.WithValue(t.Context(), authToken{}, "")
 		_, err := authTokenFromContext(ctx)
 		if err == nil {
 			t.Fatal("expected error for empty string")
@@ -41,7 +41,7 @@ func TestAuthTokenFromContext(t *testing.T) {
 	})
 
 	t.Run("valid token", func(t *testing.T) {
-		ctx := context.WithValue(context.Background(), authToken{}, "sk-test-123")
+		ctx := context.WithValue(t.Context(), authToken{}, "sk-test-123")
 		token, err := authTokenFromContext(ctx)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
