@@ -92,7 +92,7 @@ func createTemplateHandler(h templateHandler, mimeType string) func(context.Cont
 			return nil, fmt.Errorf("invalid URI: %w", err)
 		}
 
-		client := openaiorgs.NewClient(openaiorgs.DefaultBaseURL, token)
+		client := newToolClient(token)
 		client.SetRequestContext(ctx)
 
 		data, err := h(ctx, client, uri)
@@ -129,22 +129,5 @@ func handleProjectServiceAccount(_ context.Context, client *openaiorgs.Client, u
 }
 
 func handleUsage(_ context.Context, client *openaiorgs.Client, uri *ResourceURI) (any, error) {
-	usageData := make(map[string]any)
-	params := map[string]string{
-		"start_time": "0",
-		"project_id": uri.ProjectID,
-	}
-
-	// Get all types of usage for comprehensive data
-	if completions, err := client.GetCompletionsUsage(params); err == nil {
-		usageData["completions"] = completions
-	}
-	if embeddings, err := client.GetEmbeddingsUsage(params); err == nil {
-		usageData["embeddings"] = embeddings
-	}
-	if images, err := client.GetImagesUsage(params); err == nil {
-		usageData["images"] = images
-	}
-
-	return usageData, nil
+	return fetchUsageDashboard(client, uri.ProjectID)
 }

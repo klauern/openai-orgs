@@ -47,6 +47,11 @@ func ParseURI(uri string) (*ResourceURI, error) {
 			return nil, fmt.Errorf("invalid URI: members type requires an ID")
 		}
 		r.MemberID = parts[1]
+	case "usage":
+		if len(parts) != 2 || strings.TrimSpace(parts[1]) == "" || strings.Contains(parts[1], ",") {
+			return nil, fmt.Errorf("invalid URI: usage type requires a single project ID")
+		}
+		r.ProjectID = parts[1]
 	case "active-projects", "current-members", "usage-dashboard":
 		// These are valid static resources with no additional parsing needed
 	default:
@@ -76,6 +81,11 @@ func (r *ResourceURI) String() string {
 		if r.MemberID != "" {
 			builder.WriteString("/")
 			builder.WriteString(r.MemberID)
+		}
+	case "usage":
+		if r.ProjectID != "" {
+			builder.WriteString("/")
+			builder.WriteString(r.ProjectID)
 		}
 	}
 
