@@ -12,7 +12,7 @@ import (
 )
 
 func TestMCPBinaryInitializesOverStdioAndExitsOnEOF(t *testing.T) {
-	buildCtx, cancelBuild := context.WithTimeout(context.Background(), 90*time.Second)
+	buildCtx, cancelBuild := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancelBuild()
 	binary := filepath.Join(t.TempDir(), "mcp-server")
 	build := exec.CommandContext(buildCtx, "go", "build", "-o", binary, ".")
@@ -21,7 +21,7 @@ func TestMCPBinaryInitializesOverStdioAndExitsOnEOF(t *testing.T) {
 		t.Fatalf("build MCP binary: %v\n%s", err, output)
 	}
 
-	runCtx, cancelRun := context.WithTimeout(context.Background(), 5*time.Second)
+	runCtx, cancelRun := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancelRun()
 	server := exec.CommandContext(runCtx, binary)
 	server.Env = withoutOpenAIAPIKey(os.Environ())
