@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/urfave/cli/v3"
@@ -27,17 +28,21 @@ func prepareOneTimeKeyFile(path string) (*os.File, error) {
 	return file, nil
 }
 
-func writeOneTimeKey(file *os.File, value string) error {
+func writeOneTimeKey(file io.WriteCloser, value string) error {
 	if value == "" {
-		return fmt.Errorf("resource was created, but the API returned no one-time secret; no key was saved")
+		return fmt.Errorf("the API returned no one-time secret; no key was saved")
 	}
-	if _, err := file.WriteString(value + "\n"); err != nil {
+	if _, err := io.WriteString(file, value+"\n"); err != nil {
 		return fmt.Errorf("write key file: %w", err)
 	}
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("close key file: %w", err)
 	}
 	return nil
+}
+
+func keyDeliveryFailure(resource, id string, err error) error {
+	return fmt.Errorf("%s %s was created, but its one-time secret could not be saved: %w; the secret cannot be recovered, so delete this resource and create a replacement", resource, id, err)
 }
 
 func cleanupOneTimeKeyFile(path string, file *os.File) {

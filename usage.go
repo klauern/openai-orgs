@@ -842,7 +842,7 @@ func decodeUsageResponse[T any](contentType string, body []byte) (*T, error) {
 
 	var result T
 	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
+		return nil, fmt.Errorf("error unmarshaling response: %w", err)
 	}
 	return &result, nil
 }
@@ -868,7 +868,7 @@ func (c *Client) GetCompletionsUsage(queryParams map[string]string) (*Completion
 		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageCompletionsEndpoint)
 	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %v", err)
+		return nil, fmt.Errorf("error making GET request: %w", err)
 	}
 
 	if resp.IsError() {
@@ -899,7 +899,7 @@ func (c *Client) GetEmbeddingsUsage(queryParams map[string]string) (*EmbeddingsU
 		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageEmbeddingsEndpoint)
 	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %v", err)
+		return nil, fmt.Errorf("error making GET request: %w", err)
 	}
 
 	if resp.IsError() {
@@ -930,7 +930,7 @@ func (c *Client) GetModerationsUsage(queryParams map[string]string) (*Moderation
 		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageModerationsEndpoint)
 	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %v", err)
+		return nil, fmt.Errorf("error making GET request: %w", err)
 	}
 
 	if resp.IsError() {
@@ -961,7 +961,7 @@ func (c *Client) GetImagesUsage(queryParams map[string]string) (*ImagesUsageResp
 		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageImagesEndpoint)
 	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %v", err)
+		return nil, fmt.Errorf("error making GET request: %w", err)
 	}
 
 	if resp.IsError() {
@@ -992,7 +992,7 @@ func (c *Client) GetAudioSpeechesUsage(queryParams map[string]string) (*AudioSpe
 		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageAudioSpeechesEndpoint)
 	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %v", err)
+		return nil, fmt.Errorf("error making GET request: %w", err)
 	}
 
 	if resp.IsError() {
@@ -1023,7 +1023,7 @@ func (c *Client) GetAudioTranscriptionsUsage(queryParams map[string]string) (*Au
 		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageAudioTranscriptionsEndpoint)
 	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %v", err)
+		return nil, fmt.Errorf("error making GET request: %w", err)
 	}
 
 	if resp.IsError() {
@@ -1052,7 +1052,7 @@ func (c *Client) GetVectorStoresUsage(queryParams map[string]string) (*VectorSto
 		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageVectorStoresEndpoint)
 	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %v", err)
+		return nil, fmt.Errorf("error making GET request: %w", err)
 	}
 
 	if resp.IsError() {
@@ -1081,7 +1081,7 @@ func (c *Client) GetCodeInterpreterUsage(queryParams map[string]string) (*CodeIn
 		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageCodeInterpreterEndpoint)
 	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %v", err)
+		return nil, fmt.Errorf("error making GET request: %w", err)
 	}
 
 	if resp.IsError() {
@@ -1110,7 +1110,7 @@ func (c *Client) GetCostsUsage(queryParams map[string]string) (*CostsUsageRespon
 		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageCostsEndpoint)
 	if err != nil {
-		return nil, fmt.Errorf("error making GET request: %v", err)
+		return nil, fmt.Errorf("error making GET request: %w", err)
 	}
 
 	if resp.IsError() {

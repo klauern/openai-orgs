@@ -200,6 +200,35 @@ func TestParamSchema_ToMCPParameterSchema(t *testing.T) {
 	}
 }
 
+func TestParamSchema_ExtractAndValidateEnum(t *testing.T) {
+	schema := ParamSchema{
+		Fields: []ParamField{
+			{Name: "status", Required: true, Type: reflect.String, Enum: []any{"active", "archived"}},
+		},
+	}
+
+	tests := []struct {
+		name    string
+		value   string
+		wantErr bool
+	}{
+		{name: "allowed first value", value: "active"},
+		{name: "allowed second value", value: "archived"},
+		{name: "rejected value", value: "pending", wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := mcp.CallToolRequest{}
+			req.Params.Arguments = map[string]any{"status": tc.value}
+			_, err := schema.ExtractAndValidate(req)
+			if (err != nil) != tc.wantErr {
+				t.Errorf("ExtractAndValidate() error = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestParamSchema_ExtractAndValidate(t *testing.T) {
 	schema := ParamSchema{
 		Fields: []ParamField{

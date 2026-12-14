@@ -249,8 +249,8 @@ func TestCreateAdminAPIKeyMissingSecretFailsActionably(t *testing.T) {
 	path := t.TempDir() + "/empty-key"
 	h.mockResponse("POST", "/organization/admin_api_keys", 200, map[string]string{"id": "key_1", "name": "New"})
 	err := h.runCmd(AdminAPIKeysCommand(), []string{"admin-api-keys", "create", "--name", "New", "--key-file", path})
-	if err == nil || !strings.Contains(err.Error(), "resource was created") {
-		t.Fatalf("expected actionable missing-secret error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "admin API key key_1 was created") || !strings.Contains(err.Error(), "delete this resource and create a replacement") {
+		t.Fatalf("expected actionable missing-secret error with resource ID, got %v", err)
 	}
 	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
 		t.Errorf("expected reservation cleanup, stat error = %v", statErr)

@@ -45,8 +45,8 @@ Most lists use `--limit` and `--after`. For usage, `--after` carries a page curs
 ## Testing conventions
 
 - Mock external HTTP interactions with `jarcoal/httpmock`; do not mock away the command action being tested.
-- Use `newTestHelper(t)` from `test_helpers.go` for a preconfigured client with retries disabled, `mockResponse`, `assertRequest`, and cleanup (defer cleanup).
-- Test CLI behavior through its real command actions and mocked responses in `cmd/cmd_test_helpers.go`.
+- Use `newTestHelper(t)` from `helpers_test.go` for a preconfigured client with retries disabled, `mockResponse`, and `assertRequest`; cleanup is registered with `t.Cleanup` and can also be called explicitly.
+- Test CLI behavior through its real command actions and mocked responses in `cmd/helpers_test.go`; cleanup is registered with `t.Cleanup` and can also be called explicitly.
 - Do not use testify for test generation (repository convention).
 - Keep exported Go declarations documented; use standard import grouping and Go error wrapping with operation context.
 

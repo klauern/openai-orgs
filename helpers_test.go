@@ -2,6 +2,8 @@ package openaiorgs
 
 import (
 	"net/http"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jarcoal/httpmock"
@@ -16,23 +18,28 @@ type testHelper struct {
 	// client is the OpenAI Organizations API client being tested.
 	client *Client
 	// t is the testing context for making assertions and reporting failures.
-	t *testing.T
+	t       *testing.T
+	cleanup func()
 }
 
 // newTestHelper creates a new test helper with a mocked HTTP client.
 // It disables retries and activates HTTP mocking for the client.
 // The returned helper should be used for a single test and cleaned up afterward.
 func newTestHelper(t *testing.T) *testHelper {
+	t.Helper()
 	client := NewClient(testBaseURL, "test-token")
 	// Disable retries for tests
 	client.client.SetRetryCount(0)
 	// Enable HTTP mocking
 	httpmock.ActivateNonDefault(client.client.GetClient())
 
-	return &testHelper{
-		client: client,
-		t:      t,
+	helper := &testHelper{
+		client:  client,
+		t:       t,
+		cleanup: sync.OnceFunc(httpmock.DeactivateAndReset),
 	}
+	t.Cleanup(helper.cleanup)
+	return helper
 }
 
 // mockResponse registers a mock response for a given HTTP method and endpoint.
@@ -44,6 +51,7 @@ func newTestHelper(t *testing.T) *testHelper {
 //   - statusCode: HTTP status code to return
 //   - response: Response body to return (will be JSON encoded)
 func (h *testHelper) mockResponse(method, endpoint string, statusCode int, response any) {
+	h.t.Helper()
 	responder := func(req *http.Request) (*http.Response, error) {
 		// Return the response directly without any conditions
 		resp, err := httpmock.NewJsonResponse(statusCode, response)
@@ -57,12 +65,6 @@ func (h *testHelper) mockResponse(method, endpoint string, statusCode int, respo
 	httpmock.RegisterResponder(method, testBaseURL+endpoint, responder)
 }
 
-// cleanup removes all registered HTTP mocks.
-// This should be called after each test to ensure a clean state.
-func (h *testHelper) cleanup() {
-	httpmock.Reset()
-}
-
 // assertRequest verifies that a specific HTTP request was made the expected number of times.
 // It checks both exact endpoint matches and endpoints with query parameters.
 //
@@ -73,17 +75,12 @@ func (h *testHelper) cleanup() {
 //
 // The test will fail if the actual number of calls doesn't match the expected count.
 func (h *testHelper) assertRequest(method, endpoint string, times int) {
-	// Original code only checks exact endpoint match
-	count := httpmock.GetCallCountInfo()[method+" "+testBaseURL+endpoint]
-
-	// Need to also check for endpoint with query parameters
-	if times > count {
-		// Check if there are any calls with additional query parameters
-		for key := range httpmock.GetCallCountInfo() {
-			if key != method+" "+testBaseURL+endpoint &&
-				key[:len(method+" "+testBaseURL+endpoint)] == method+" "+testBaseURL+endpoint {
-				count += httpmock.GetCallCountInfo()[key]
-			}
+	h.t.Helper()
+	request := method + " " + testBaseURL + endpoint
+	count := 0
+	for key, calls := range httpmock.GetCallCountInfo() {
+		if key == request || strings.HasPrefix(key, request+"?") {
+			count += calls
 		}
 	}
 

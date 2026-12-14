@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -150,14 +151,7 @@ func (ps *ParamSchema) ExtractAndValidate(req mcp.CallToolRequest) (map[string]a
 			return nil, fmt.Errorf("parameter '%s' must be of type %s", field.Name, field.Type.String())
 		}
 		if len(field.Enum) > 0 {
-			found := false
-			for _, allowed := range field.Enum {
-				if val == allowed {
-					found = true
-					break
-				}
-			}
-			if !found {
+			if !slices.Contains(field.Enum, val) {
 				return nil, fmt.Errorf("parameter '%s' must be one of %v", field.Name, field.Enum)
 			}
 		}

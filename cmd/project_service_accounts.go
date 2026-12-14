@@ -126,11 +126,12 @@ func createProjectServiceAccount(ctx context.Context, cmd *cli.Command) error {
 		return wrapError("create project service account", err)
 	}
 	if keyFile != nil {
-		if serviceAccount.APIKey == nil {
-			return fmt.Errorf("service account was created, but the API returned no one-time secret; no key was saved")
+		var value string
+		if serviceAccount.APIKey != nil {
+			value = serviceAccount.APIKey.Value
 		}
-		if err := writeOneTimeKey(keyFile, serviceAccount.APIKey.Value); err != nil {
-			return err
+		if err := writeOneTimeKey(keyFile, value); err != nil {
+			return keyDeliveryFailure("project service account", serviceAccount.ID, err)
 		}
 		keepKeyFile = true
 	}
