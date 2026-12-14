@@ -94,6 +94,84 @@ func TestAPIClient_ErrorHandling(t *testing.T) {
 	})
 }
 
+func TestHTTPErrorOmitsBodyAndIncludesSafeRequestID(t *testing.T) {
+	h := newTestHelper(t)
+	defer h.cleanup()
+
+	const secretBody = `{"error":"synthetic-secret-value"}`
+	responder := func(req *http.Request) (*http.Response, error) {
+		resp, err := httpmock.NewStringResponder(http.StatusUnauthorized, secretBody)(req)
+		if err != nil {
+			return nil, err
+		}
+		resp.Header.Set("X-Request-ID", "req_safe-123")
+		return resp, nil
+	}
+	httpmock.RegisterResponder("GET", testBaseURL+AdminAPIKeysEndpoint, responder)
+
+	_, err := h.client.ListAdminAPIKeys(0, "")
+	if err == nil {
+		t.Fatal("expected HTTP error")
+	}
+	if !strings.Contains(err.Error(), "API request failed with status code 401") {
+		t.Errorf("expected status substring, got %q", err)
+	}
+	if !strings.Contains(err.Error(), "req_safe-123") {
+		t.Errorf("expected safe request ID, got %q", err)
+	}
+	if strings.Contains(err.Error(), "synthetic-secret-value") {
+		t.Errorf("error leaked response body: %q", err)
+	}
+}
+
+func TestCertificateAndUsageErrorsOmitResponseBodies(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		endpoint string
+		request  func(*Client) error
+	}{
+		{
+			name:     "certificate",
+			endpoint: testBaseURL + OrganizationCertificatesEndpoint + "/cert_test",
+			request: func(client *Client) error {
+				_, err := client.GetCertificate("cert_test", false)
+				return err
+			},
+		},
+		{
+			name:     "usage",
+			endpoint: testBaseURL + usageCompletionsEndpoint,
+			request: func(client *Client) error {
+				_, err := client.GetCompletionsUsage(nil)
+				return err
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newTestHelper(t)
+			defer h.cleanup()
+			httpmock.RegisterResponder("GET", test.endpoint,
+				httpmock.NewStringResponder(http.StatusBadRequest, `{"error":"synthetic-secret-value"}`))
+
+			err := test.request(h.client)
+			if err == nil || !strings.Contains(err.Error(), "API request failed with status code 400") {
+				t.Fatalf("expected status error, got %v", err)
+			}
+			if strings.Contains(err.Error(), "synthetic-secret-value") {
+				t.Errorf("error leaked response body: %q", err)
+			}
+		})
+	}
+}
+
+func TestSafeRequestIDRejectsUnsafeValues(t *testing.T) {
+	for _, requestID := range []string{"contains space", "line\\nbreak", strings.Repeat("a", 129), "sk-secret-value"} {
+		if got := safeRequestID(requestID); got != "" {
+			t.Errorf("safeRequestID(%q) = %q, want empty", requestID, got)
+		}
+	}
+}
+
 func TestNewClient_EdgeCases(t *testing.T) {
 	t.Run("EmptyBaseURL_UsesDefault", func(t *testing.T) {
 		client := NewClient("", "test-token")

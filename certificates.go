@@ -71,7 +71,7 @@ func (c *Client) GetCertificate(certificateID string, includeContent bool) (*Cer
 		}
 
 		if resp.IsError() {
-			return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+			return nil, apiError(resp)
 		}
 
 		var result Certificate
@@ -120,7 +120,7 @@ func (c *Client) DeleteCertificate(certificateID string) (*CertificateDeletedRes
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	var wireResponse struct {

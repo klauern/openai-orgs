@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-resty/resty/v2"
@@ -83,6 +84,30 @@ func (c *Client) GetHTTPClient() *http.Client {
 	return c.client.GetClient()
 }
 
+// apiError returns a safe error for an unsuccessful HTTP response. Response bodies
+// are intentionally omitted because they may contain credentials or other secrets.
+func apiError(resp *resty.Response) error {
+	message := fmt.Sprintf("API request failed with status code %d", resp.StatusCode())
+	if requestID := safeRequestID(resp.Header().Get("X-Request-ID")); requestID != "" {
+		message += fmt.Sprintf(" (request ID: %s)", requestID)
+	}
+	return fmt.Errorf("%s", message)
+}
+
+// safeRequestID accepts only a short, printable identifier suitable for error output.
+func safeRequestID(requestID string) string {
+	if !strings.HasPrefix(requestID, "req_") || len(requestID) > 128 {
+		return ""
+	}
+	for _, char := range requestID {
+		if !((char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
+			(char >= '0' && char <= '9') || char == '-' || char == '_') {
+			return ""
+		}
+	}
+	return requestID
+}
+
 // GetSingle makes a GET request to retrieve a single resource of type T.
 // It retries transport errors and, with the client's configured retry policy, 429
 // and 5xx responses. The HTTP client timeout applies per attempt; a request context
@@ -98,7 +123,7 @@ func GetSingle[T any](client *resty.Client, endpoint string) (*T, error) {
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	var result T
@@ -126,7 +151,7 @@ func Get[T any](client *resty.Client, endpoint string, queryParams map[string]st
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	var listResp ListResponse[T]
@@ -151,7 +176,7 @@ func Post[T any](client *resty.Client, endpoint string, body any) (*T, error) {
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	var result T
@@ -172,7 +197,7 @@ func Delete(client *resty.Client, endpoint string) error {
 	}
 
 	if resp.IsError() {
-		return fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return apiError(resp)
 	}
 
 	return nil

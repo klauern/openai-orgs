@@ -820,7 +820,7 @@ func (c *Client) GetCompletionsUsage(queryParams map[string]string) (*Completion
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	contentType := resp.Header().Get("Content-Type")
@@ -862,7 +862,7 @@ func (c *Client) GetEmbeddingsUsage(queryParams map[string]string) (*EmbeddingsU
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	contentType := resp.Header().Get("Content-Type")
@@ -904,7 +904,7 @@ func (c *Client) GetModerationsUsage(queryParams map[string]string) (*Moderation
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	contentType := resp.Header().Get("Content-Type")
@@ -946,7 +946,7 @@ func (c *Client) GetImagesUsage(queryParams map[string]string) (*ImagesUsageResp
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	contentType := resp.Header().Get("Content-Type")
@@ -988,7 +988,7 @@ func (c *Client) GetAudioSpeechesUsage(queryParams map[string]string) (*AudioSpe
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	contentType := resp.Header().Get("Content-Type")
@@ -1030,7 +1030,7 @@ func (c *Client) GetAudioTranscriptionsUsage(queryParams map[string]string) (*Au
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	contentType := resp.Header().Get("Content-Type")
@@ -1070,7 +1070,7 @@ func (c *Client) GetVectorStoresUsage(queryParams map[string]string) (*VectorSto
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	contentType := resp.Header().Get("Content-Type")
@@ -1110,7 +1110,7 @@ func (c *Client) GetCodeInterpreterUsage(queryParams map[string]string) (*CodeIn
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	contentType := resp.Header().Get("Content-Type")
@@ -1150,7 +1150,7 @@ func (c *Client) GetCostsUsage(queryParams map[string]string) (*CostsUsageRespon
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	contentType := resp.Header().Get("Content-Type")
