@@ -65,7 +65,7 @@ func TestCreateProjectServiceAccount(t *testing.T) {
 	}
 	for _, rendered := range []string{
 		account.APIKey.String(), fmt.Sprintf("%v", *account.APIKey), fmt.Sprintf("%+v", *account.APIKey),
-		fmt.Sprintf("%v", account.APIKey), fmt.Sprintf("%+v", account.APIKey),
+		fmt.Sprintf("%v", account.APIKey), fmt.Sprintf("%+v", account.APIKey), fmt.Sprintf("%#v", *account.APIKey),
 	} {
 		if strings.Contains(rendered, serviceSecret) {
 			t.Errorf("service account key value leaked through formatting: %s", rendered)

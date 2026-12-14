@@ -184,6 +184,18 @@ func TestCreateAdminAPIKeyExpiryIsSentOnWire(t *testing.T) {
 	}
 }
 
+func TestCreateAdminAPIKeyRejectsLegacyScopesBeforeRequest(t *testing.T) {
+	h := newCmdTestHelper(t)
+	defer h.cleanup()
+	err := h.runCmd(AdminAPIKeysCommand(), []string{
+		"admin-api-keys", "create", "--name", "Scoped", "--scopes", "organization.read",
+	})
+	if err == nil || !strings.Contains(err.Error(), "scopes are not supported") {
+		t.Fatalf("expected unsupported scopes error, got %v", err)
+	}
+	h.assertRequest("POST", "/organization/admin_api_keys", 0)
+}
+
 func TestCreateAdminAPIKeyInvalidExpiryFailsBeforeRequest(t *testing.T) {
 	for _, expiry := range []int64{0, -1, 31536001} {
 		t.Run(fmt.Sprint(expiry), func(t *testing.T) {
@@ -243,6 +255,21 @@ func TestCreateAdminAPIKeyMissingSecretFailsActionably(t *testing.T) {
 	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
 		t.Errorf("expected reservation cleanup, stat error = %v", statErr)
 	}
+}
+
+func TestCreateAdminAPIKeyAPIFailureRemovesReservation(t *testing.T) {
+	h := newCmdTestHelper(t)
+	defer h.cleanup()
+	path := t.TempDir() + "/admin-key"
+	h.mockResponse("POST", "/organization/admin_api_keys", 500, map[string]string{"error": "create failed"})
+	err := h.runCmd(AdminAPIKeysCommand(), []string{"admin-api-keys", "create", "--name", "New", "--key-file", path})
+	if err == nil {
+		t.Fatal("expected API error")
+	}
+	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+		t.Errorf("expected reservation cleanup, stat error = %v", statErr)
+	}
+	h.assertRequest("POST", "/organization/admin_api_keys", 1)
 }
 
 func TestCreateAdminAPIKeyExistingKeyFilePreventsRequest(t *testing.T) {

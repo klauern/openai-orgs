@@ -22,7 +22,7 @@ func TestAdminAPIKeySecretIsNotSerialized(t *testing.T) {
 	}
 	for _, rendered := range []string{
 		string(encoded), key.String(), fmt.Sprintf("%v", key), fmt.Sprintf("%+v", key),
-		fmt.Sprintf("%v", &key), fmt.Sprintf("%+v", &key),
+		fmt.Sprintf("%v", &key), fmt.Sprintf("%+v", &key), fmt.Sprintf("%#v", key),
 	} {
 		if strings.Contains(rendered, "synthetic-secret") {
 			t.Fatalf("one-time secret was disclosed: %s", rendered)
@@ -30,6 +30,14 @@ func TestAdminAPIKeySecretIsNotSerialized(t *testing.T) {
 	}
 	if key.Value != "synthetic-secret" {
 		t.Fatalf("UnmarshalJSON lost one-time value: %q", key.Value)
+	}
+}
+
+func TestOneTimeKeysRejectInvalidValueTypes(t *testing.T) {
+	for _, target := range []any{&AdminAPIKey{}, &ProjectServiceAccountAPIKey{}} {
+		if err := json.Unmarshal([]byte(`{"id":"key_1","value":123}`), target); err == nil {
+			t.Errorf("%T accepted a non-string secret", target)
+		}
 	}
 }
 

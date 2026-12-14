@@ -143,6 +143,8 @@ func TestGETRetryHonorsCancellationAndTimeout(t *testing.T) {
 		client.client.SetRetryWaitTime(time.Second).SetRetryMaxWaitTime(time.Second)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
+		client.SetRequestContext(ctx)
+		// Cancel after the response is classified for retry, not while it is in flight.
 		client.client.AddRetryHook(func(resp *resty.Response, _ error) {
 			if resp.StatusCode() == http.StatusServiceUnavailable {
 				cancel()
@@ -150,7 +152,7 @@ func TestGETRetryHonorsCancellationAndTimeout(t *testing.T) {
 		})
 		done := make(chan error, 1)
 		go func() {
-			_, err := client.client.R().SetContext(ctx).ExpectContentType("application/json").
+			_, err := client.client.R().ExpectContentType("application/json").
 				Get("/")
 			done <- err
 		}()

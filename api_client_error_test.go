@@ -165,7 +165,7 @@ func TestCertificateAndUsageErrorsOmitResponseBodies(t *testing.T) {
 }
 
 func TestSafeRequestIDRejectsUnsafeValues(t *testing.T) {
-	for _, requestID := range []string{"contains space", "line\\nbreak", strings.Repeat("a", 129), "sk-secret-value"} {
+	for _, requestID := range []string{"req_contains space", "req_line\nbreak", "req_" + strings.Repeat("a", 125), "sk-secret-value"} {
 		if got := safeRequestID(requestID); got != "" {
 			t.Errorf("safeRequestID(%q) = %q, want empty", requestID, got)
 		}
