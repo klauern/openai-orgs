@@ -2,12 +2,15 @@ package openaiorgs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/go-resty/resty/v2"
 )
 
 func retryTestClient(serverURL string) *Client {
@@ -130,29 +133,31 @@ func TestGETRetriesTransportErrorsButPOSTDoesNot(t *testing.T) {
 
 func TestGETRetryHonorsCancellationAndTimeout(t *testing.T) {
 	t.Run("cancellation", func(t *testing.T) {
-		started := make(chan struct{})
 		var count atomic.Int32
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			count.Add(1)
 			w.WriteHeader(http.StatusServiceUnavailable)
-			close(started)
 		}))
 		defer srv.Close()
 		client := retryTestClient(srv.URL)
 		client.client.SetRetryWaitTime(time.Second).SetRetryMaxWaitTime(time.Second)
 		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		client.client.AddRetryHook(func(resp *resty.Response, _ error) {
+			if resp.StatusCode() == http.StatusServiceUnavailable {
+				cancel()
+			}
+		})
 		done := make(chan error, 1)
 		go func() {
 			_, err := client.client.R().SetContext(ctx).ExpectContentType("application/json").
 				Get("/")
 			done <- err
 		}()
-		<-started
-		cancel()
 		select {
 		case err := <-done:
-			if err == nil {
-				t.Fatal("expected canceled request error")
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("GET error = %v, want context.Canceled", err)
 			}
 		case <-time.After(2 * time.Second):
 			t.Fatal("request did not stop after cancellation")
