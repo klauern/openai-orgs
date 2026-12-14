@@ -408,6 +408,23 @@ func TestEmptyAuditLogs(t *testing.T) {
 	})
 }
 
+func TestListAuditLogsRejectsInvalidDatesBeforeRequest(t *testing.T) {
+	for _, tc := range []struct{ flag, value, want string }{
+		{flag: "--start-date", value: "not-a-date", want: "invalid start-date format"},
+		{flag: "--end-date", value: "not-a-date", want: "invalid end-date format"},
+	} {
+		t.Run(tc.flag, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			err := h.runCmd(AuditLogsCommand(), []string{"audit-logs", tc.flag, tc.value})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+			h.assertRequest("GET", "/organization/audit_logs", 0)
+		})
+	}
+}
+
 func TestListAuditLogsCommand(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		h := newCmdTestHelper(t)
@@ -473,7 +490,13 @@ func TestListAuditLogsCommand(t *testing.T) {
 			func(req *http.Request) (*http.Response, error) {
 				callCount++
 				if callCount == 1 {
+					if req.URL.Query().Get("after") != "" {
+						t.Errorf("first page after = %q", req.URL.Query().Get("after"))
+					}
 					return httpmock.NewJsonResponse(200, page1)
+				}
+				if req.URL.Query().Get("after") != "log_page1" {
+					t.Errorf("second page after = %q", req.URL.Query().Get("after"))
 				}
 				return httpmock.NewJsonResponse(200, page2)
 			},

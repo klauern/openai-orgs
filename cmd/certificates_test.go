@@ -114,6 +114,28 @@ func TestCertificateActivationCommandsCheckReturnedIDsAndState(t *testing.T) {
 	}
 }
 
+func TestCertificateCommandSplitsAndTrimsCommaSeparatedIDs(t *testing.T) {
+	h := newCmdTestHelper(t)
+	defer h.cleanup()
+	endpoint := "/organization/certificates/activate"
+	httpmock.RegisterResponder("POST", testBaseURL+endpoint, func(req *http.Request) (*http.Response, error) {
+		var body struct {
+			IDs []string `json:"certificate_ids"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if got, want := strings.Join(body.IDs, ","), "cert_123,cert_456"; got != want {
+			t.Errorf("certificate_ids = %v, want %v", body.IDs, want)
+		}
+		return httpmock.NewStringResponse(200, activationResponse([]string{"cert_123", "cert_456"}, true, "organization.certificate.activation")), nil
+	})
+	if err := h.runCmd(CertificatesCommand(), []string{"certificates", "org", "activate", "--certificate-ids", " cert_123, cert_456 ,, "}); err != nil {
+		t.Fatalf("run command: %v", err)
+	}
+	h.assertRequest("POST", endpoint, 1)
+}
+
 func TestCertificateActivationDoesNotReportFalseSuccess(t *testing.T) {
 	for _, response := range []string{
 		`{"object":"organization.certificate.activation","data":[]}`,
@@ -158,6 +180,83 @@ func TestDeleteCertificateChecksReturnedID(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestListOrganizationAndProjectCertificatesCommands(t *testing.T) {
+	for _, tc := range []struct {
+		name, endpoint string
+		args           []string
+	}{
+		{name: "organization", endpoint: "/organization/certificates", args: []string{"certificates", "org", "list", "--limit", "7", "--after", "cert_prev", "--order", "asc"}},
+		{name: "project", endpoint: "/organization/projects/proj_1/certificates", args: []string{"certificates", "project", "list", "--project-id", "proj_1", "--limit", "7", "--after", "cert_prev", "--order", "asc"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			httpmock.RegisterResponder("GET", testBaseURL+tc.endpoint, func(req *http.Request) (*http.Response, error) {
+				query := req.URL.Query()
+				if query.Get("limit") != "7" || query.Get("after") != "cert_prev" || query.Get("order") != "asc" {
+					t.Errorf("query = %v", query)
+				}
+				return httpmock.NewStringResponse(200, `{"object":"list","data":[{"id":"cert_123","name":"Example","active":true,"certificate_details":{"valid_at":100,"expires_at":200}}]}`), nil
+			})
+			output := captureOutput(func() {
+				if err := h.runCmd(CertificatesCommand(), tc.args); err != nil {
+					t.Errorf("run command: %v", err)
+				}
+			})
+			if !strings.Contains(output, "cert_123") || !strings.Contains(output, "Example") {
+				t.Errorf("list output = %q", output)
+			}
+			h.assertRequest("GET", tc.endpoint, 1)
+		})
+	}
+}
+
+func TestGetCertificateWithContentCommand(t *testing.T) {
+	h := newCmdTestHelper(t)
+	defer h.cleanup()
+	endpoint := "/organization/certificates/cert_123"
+	httpmock.RegisterResponder("GET", testBaseURL+endpoint, func(req *http.Request) (*http.Response, error) {
+		if req.URL.Query().Get("include") != "content" {
+			t.Errorf("query = %v", req.URL.Query())
+		}
+		return httpmock.NewStringResponse(200, `{"id":"cert_123","name":"Example","certificate_details":{"valid_at":100,"expires_at":200,"content":"PEM included"}}`), nil
+	})
+	output := captureOutput(func() {
+		if err := h.runCmd(CertificatesCommand(), []string{"certificates", "org", "get", "--id", "cert_123", "--include-content"}); err != nil {
+			t.Errorf("run command: %v", err)
+		}
+	})
+	if !strings.Contains(output, "PEM included") {
+		t.Errorf("content missing from output: %q", output)
+	}
+	h.assertRequest("GET", endpoint, 1)
+}
+
+func TestModifyCertificateCommand(t *testing.T) {
+	h := newCmdTestHelper(t)
+	defer h.cleanup()
+	endpoint := "/organization/certificates/cert_123"
+	httpmock.RegisterResponder("POST", testBaseURL+endpoint, func(req *http.Request) (*http.Response, error) {
+		var body map[string]string
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if body["name"] != "Renamed" {
+			t.Errorf("request body = %#v", body)
+		}
+		return httpmock.NewStringResponse(200, `{"id":"cert_123","name":"Renamed","certificate_details":{"valid_at":100,"expires_at":200}}`), nil
+	})
+	output := captureOutput(func() {
+		if err := h.runCmd(CertificatesCommand(), []string{"certificates", "org", "modify", "--id", "cert_123", "--name", "Renamed"}); err != nil {
+			t.Errorf("run command: %v", err)
+		}
+	})
+	if !strings.Contains(output, "Renamed") {
+		t.Errorf("modify output = %q", output)
+	}
+	h.assertRequest("POST", endpoint, 1)
 }
 
 func TestCertificateCommandAPIErrorIsReturned(t *testing.T) {
