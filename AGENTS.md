@@ -20,7 +20,9 @@ The module minimum is Go 1.26.0 (`go.mod`). Use a supported, patched Go toolchai
 - Install: `task install`; coverage: `task cover`; inspector: `task mcp:dev` (npm/npx).
 - Focused tests: `go test -v ./... -run 'TestName'`.
 
-- The standard test job checks the consumer minimum in `go.mod`. Release builds and the race/vulnerability workflow use the latest Go 1.27 patch. Update both workflows together when changing the release runtime.
+- The standard test job checks the consumer minimum in `go.mod` and runs a read-only Go modernization check. Locally, run `GOTOOLCHAIN=local GOFLAGS=-mod=readonly go fix -diff ./...` with a Go 1.26 toolchain.
+- Keep the toolchain aligned with the `go 1.26.0` directive in `go.mod`. A nonempty diff means Go has suggested source changes; review each suggestion for behavior and serialization changes before applying anything. Do not suppress suggestions. After any accepted edits, rerun the check and confirm it produces no diff.
+- Release builds and the race/vulnerability workflow use the latest Go 1.27 patch. Update both workflows together when changing the release runtime.
 - Regression checks run on relevant PRs, Monday at 08:23 UTC and on demand. They share one 15-minute Linux job to limit cost. The PR author or, for scheduled failures, the repository maintainer should reproduce with `go test -race ./...` and `go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...`. Triage reachable findings privately before release. Do not require this path-filtered check on every PR.
 
 The CLI is the GoReleaser release artifact for Linux, macOS, and Windows. MCP is installed/built from source (`go install ./cmd/mcp`, `task mcp:build`), not included in GoReleaser archives. The test suite uses mocks; don't make live OpenAI requests during verification.

@@ -22,6 +22,24 @@ jobs:
           go-version-file: "go.mod"
           cache: true
 
+      - name: Check Go modernization
+        shell: bash
+        run: |
+          set -euo pipefail
+          diff_file=$(mktemp "${RUNNER_TEMP}/go-fix-diff.XXXXXX")
+          if GOTOOLCHAIN=local GOFLAGS=-mod=readonly go fix -diff ./... >"$diff_file"; then
+            if [[ -s "$diff_file" ]]; then
+              cat "$diff_file"
+              echo "go fix reported modernization changes; review the diff above."
+              exit 1
+            fi
+          else
+            status=$?
+            cat "$diff_file"
+            echo "go fix -diff failed (exit ${status}); see command output above."
+            exit "$status"
+          fi
+
       - name: Build executables
         run: |
           go build -o /tmp/openai-orgs ./cmd/openai-orgs
