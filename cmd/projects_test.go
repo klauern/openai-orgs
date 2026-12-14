@@ -183,6 +183,13 @@ func TestRetrieveProjectCommand(t *testing.T) {
 			response:     createMockProject("proj_456", "Archived Project", "archived", true),
 			wantContains: []string{"Project details:", "proj_456", "Archived At:"},
 		},
+		{
+			name:       "error from API",
+			args:       []string{"projects", "retrieve", "--id", "proj_999"},
+			statusCode: 404,
+			response:   map[string]string{"error": "project not found"},
+			wantErr:    true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -209,6 +216,8 @@ func TestRetrieveProjectCommand(t *testing.T) {
 					t.Errorf("Expected output to contain %q, got: %s", want, output)
 				}
 			}
+
+			h.assertRequest("GET", "/organization/projects/"+projectID, 1)
 		})
 	}
 }

@@ -1,9 +1,12 @@
 package cmd
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jarcoal/httpmock"
 
 	openaiorgs "github.com/klauern/openai-orgs"
 )
@@ -97,6 +100,40 @@ func TestListUsersCommand(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestListUsersCommandPaginationQuery(t *testing.T) {
+	h := newCmdTestHelper(t)
+	defer h.cleanup()
+
+	httpmock.RegisterResponder("GET", testBaseURL+"/organization/users", func(req *http.Request) (*http.Response, error) {
+		if got := req.URL.Query().Get("limit"); got != "10" {
+			t.Errorf("Expected limit query 10, got %q", got)
+		}
+		if got := req.URL.Query().Get("after"); got != "user_123" {
+			t.Errorf("Expected after query user_123, got %q", got)
+		}
+		return httpmock.NewJsonResponse(200, openaiorgs.ListResponse[openaiorgs.User]{
+			Object: "list",
+			Data: []openaiorgs.User{
+				createMockUser("user_789", "bob@example.com", "Bob", "member"),
+			},
+			FirstID: "user_789",
+			LastID:  "user_789",
+		})
+	})
+
+	output := captureOutput(func() {
+		if err := h.runCmd(UsersCommand(), []string{"users", "list", "--limit", "10", "--after", "user_123"}); err != nil {
+			t.Errorf("runCmd() error = %v", err)
+		}
+	})
+
+	if !strings.Contains(output, "bob@example.com") {
+		t.Errorf("Expected output to contain paginated user, got: %s", output)
+	}
+
+	h.assertRequest("GET", "/organization/users", 1)
 }
 
 func TestRetrieveUserCommand(t *testing.T) {
