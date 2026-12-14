@@ -72,6 +72,16 @@ var (
 	}
 )
 
+// ValidateOutputFormat rejects invalid flags before an API request is made.
+func ValidateOutputFormat(_ context.Context, _ *cli.Command, value string) error {
+	switch value {
+	case OutputFormatPretty, OutputFormatJSON, "jsonl":
+		return nil
+	default:
+		return fmt.Errorf("invalid output format: %s (valid formats: pretty, json, jsonl)", value)
+	}
+}
+
 // Interfaces and types grouped together.
 type CommandProvider interface {
 	Command() *cli.Command
