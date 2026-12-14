@@ -14,7 +14,7 @@ This is a Go CLI tool and API client for managing OpenAI Platform Administration
 - Build: `task build` or `go build -v ./...`
 - Install: `task install`
 - Lint: `task lint` or `golangci-lint run`
-- Format: `task fmt` or `gofmt -s -w -e .`
+- Check formatting: `task fmt`; apply fixes with `go run mvdan.cc/gofumpt@v0.12.0 -w .`
 - Test all: `task test` or `go test -v -coverprofile=coverage.out -timeout=120s -parallel=10 ./...`
 - Test single file: `go test -v ./path/to/file_test.go`
 - Test specific test: `go test -v ./... -run "TestName"`
@@ -22,6 +22,12 @@ This is a Go CLI tool and API client for managing OpenAI Platform Administration
 - MCP build: `task mcp:build`
 - MCP test: `task mcp:test`
 - MCP dev: `task mcp:dev` (requires npm/npx for inspector)
+
+## Development environment
+
+- Use the module's Go version in `go.mod` as the minimum. Tool-specific Go versions are declared in `.github/workflows/`.
+- Use the `Taskfile.yml` tasks for local checks. The release workflow runs GoReleaser for Linux, macOS and Windows; see `.goreleaser.yaml` for the binaries included.
+- Test CLI behavior through the real command actions using `cmd/cmd_test_helpers.go` and mocked HTTP responses. Do not duplicate production handlers in tests.
 
 ## Architecture Overview
 
