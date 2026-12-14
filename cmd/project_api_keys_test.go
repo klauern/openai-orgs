@@ -121,7 +121,7 @@ func TestListProjectAPIKeysJSONCommand(t *testing.T) {
 	})
 
 	// Verify valid JSON output
-	var result map[string]interface{}
+	var result map[string]any
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &result); err != nil {
 		t.Errorf("Expected valid JSON output, got: %s", output)
 	}

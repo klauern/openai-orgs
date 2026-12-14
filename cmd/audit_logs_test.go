@@ -10,7 +10,7 @@ import (
 	openaiorgs "github.com/klauern/openai-orgs"
 )
 
-func createTestAuditLog(id, logType string, details interface{}) openaiorgs.AuditLog {
+func createTestAuditLog(id, logType string, details any) openaiorgs.AuditLog {
 	return openaiorgs.AuditLog{
 		ID:          id,
 		Type:        logType,
@@ -230,7 +230,7 @@ func TestOutputPrettyDetailTypes(t *testing.T) {
 	tests := []struct {
 		name            string
 		logType         string
-		details         interface{}
+		details         any
 		expectedStrings []string
 	}{
 		{
@@ -432,7 +432,7 @@ func TestOutputPrettyRendersRemainingDetailTypes(t *testing.T) {
 	projectUpdated.ChangesRequested.Title = "New title"
 	tests := []struct {
 		name    string
-		details interface{}
+		details any
 		want    string
 	}{
 		{"API key created scopes", apiCreated, "Scopes: read, write"},
