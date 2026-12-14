@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/jarcoal/httpmock"
@@ -340,6 +341,7 @@ func TestToolHandler_CreateProjectServiceAccount(t *testing.T) {
 	httpmock.RegisterResponder("POST", "=~.*/organization/projects/proj-1/service_accounts$",
 		httpmock.NewJsonResponderOrPanic(200, map[string]any{
 			"object": "organization.project.service_account", "id": "sa-1", "name": "test-sa",
+			"api_key": map[string]any{"id": "key-1", "value": "sk-secret-one-time-key"},
 		}))
 
 	s, ctx := setupToolServer(t)
@@ -347,6 +349,13 @@ func TestToolHandler_CreateProjectServiceAccount(t *testing.T) {
 		"projectId": "proj-1", "name": "test-sa",
 	})
 	assertToolSuccess(t, resp)
+	encoded, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "sk-secret-one-time-key") {
+		t.Fatalf("MCP response disclosed one-time service-account key: %s", encoded)
+	}
 }
 
 func TestToolHandler_DeleteProjectServiceAccount(t *testing.T) {
@@ -377,6 +386,15 @@ func TestToolHandler_RetrieveProjectServiceAccount(t *testing.T) {
 		"projectId": "proj-1", "serviceAccountId": "sa-1",
 	})
 	assertToolSuccess(t, resp)
+}
+
+func TestToolHandler_MissingToken(t *testing.T) {
+	s := server.NewMCPServer("test", "1.0", server.WithToolCapabilities(false))
+	AddTools(s)
+	resp := callTool(t, s, context.Background(), "list_projects", map[string]any{})
+	if _, ok := resp.(mcp.JSONRPCError); !ok {
+		t.Fatalf("expected registered tool to return missing-token error, got %T (%#v)", resp, resp)
+	}
 }
 
 func TestToolHandler_ListUsers(t *testing.T) {

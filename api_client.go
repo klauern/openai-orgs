@@ -1,6 +1,7 @@
 package openaiorgs
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -78,6 +79,15 @@ func (c *Client) SetRetryCount(count int) {
 	c.client.SetRetryCount(count)
 }
 
+// SetRequestContext binds every HTTP attempt made by this client, including retries,
+// to ctx. MCP handlers create a dedicated client per request before calling this.
+func (c *Client) SetRequestContext(ctx context.Context) {
+	c.client.OnBeforeRequest(func(_ *resty.Client, request *resty.Request) error {
+		request.SetContext(ctx)
+		return nil
+	})
+}
+
 // GetHTTPClient returns the underlying *http.Client for use with httpmock
 // or other HTTP-level testing tools.
 func (c *Client) GetHTTPClient() *http.Client {
@@ -100,10 +110,11 @@ func safeRequestID(requestID string) string {
 		return ""
 	}
 	for _, char := range requestID {
-		if !((char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
-			(char >= '0' && char <= '9') || char == '-' || char == '_') {
-			return ""
+		if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
+			(char >= '0' && char <= '9') || char == '-' || char == '_' {
+			continue
 		}
+		return ""
 	}
 	return requestID
 }

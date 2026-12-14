@@ -93,6 +93,7 @@ func createTemplateHandler(h templateHandler, mimeType string) func(context.Cont
 		}
 
 		client := openaiorgs.NewClient(openaiorgs.DefaultBaseURL, token)
+		client.SetRequestContext(ctx)
 
 		data, err := h(ctx, client, uri)
 		if err != nil {

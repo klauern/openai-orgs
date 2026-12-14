@@ -84,6 +84,9 @@ func (ps *ParamSchema) ToMCPParameterSchema() map[string]any {
 // ExtractAndValidate extracts and validates parameters from a CallToolRequest
 // Returns a map of validated parameters or an error if validation fails
 func (ps *ParamSchema) ExtractAndValidate(req mcp.CallToolRequest) (map[string]any, error) {
+	if ps == nil {
+		return nil, fmt.Errorf("parameter schema is nil")
+	}
 	params := make(map[string]any)
 	args, ok := req.Params.Arguments.(map[string]any)
 	if !ok {
@@ -97,6 +100,9 @@ func (ps *ParamSchema) ExtractAndValidate(req mcp.CallToolRequest) (map[string]a
 				return nil, fmt.Errorf("missing required parameter: %s", field.Name)
 			}
 			continue
+		}
+		if val == nil {
+			return nil, fmt.Errorf("parameter '%s' must not be null", field.Name)
 		}
 		if field.Type == reflect.Slice {
 			items, ok := val.([]any)
@@ -187,6 +193,7 @@ func GenericToolHandler(handler ToolHandlerFunc, paramSchema ParamSchema) func(c
 			return nil, err
 		}
 		client := newToolClient(token)
+		client.SetRequestContext(ctx)
 		result, err := handler(ctx, client, params)
 		if err != nil {
 			return nil, err
@@ -702,7 +709,7 @@ func AddTools(s *server.MCPServer) {
 		s.AddTool(
 			mcp.NewTool(
 				"create_project_service_account",
-				mcp.WithDescription("Creates a new service account for a project"),
+				mcp.WithDescription("Creates a new service account for a project. The one-time API key is discarded by this MCP tool and cannot be retrieved later; use the CLI create command with --key-file to save it securely."),
 				mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
 				mcp.WithString("name", mcp.Required(), mcp.Description("Service account name")),
 			),
@@ -806,6 +813,7 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"retrieve_user",
 			mcp.WithDescription("Retrieves details of a specific user by ID"),
+			mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -831,6 +839,7 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"delete_user",
 			mcp.WithDescription("Deletes a user from the organization by ID"),
+			mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -856,6 +865,8 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"modify_user_role",
 			mcp.WithDescription("Modifies a user's role in the organization"),
+			mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
+			mcp.WithString("role", mcp.Required(), mcp.Description("New role (e.g., owner, member)")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -926,6 +937,8 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"create_invite",
 			mcp.WithDescription("Creates a new invite for a user to join the organization"),
+			mcp.WithString("email", mcp.Required(), mcp.Description("Email address to invite")),
+			mcp.WithString("role", mcp.Required(), mcp.Description("Role for the invited user (e.g., owner, member)")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -956,6 +969,7 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"retrieve_invite",
 			mcp.WithDescription("Retrieves details of a specific invite by ID"),
+			mcp.WithString("inviteId", mcp.Required(), mcp.Description("Invite ID")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -981,6 +995,7 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"delete_invite",
 			mcp.WithDescription("Deletes a pending invite by ID"),
+			mcp.WithString("inviteId", mcp.Required(), mcp.Description("Invite ID")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -1126,6 +1141,8 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"retrieve_project_api_key",
 			mcp.WithDescription("Retrieves a specific API key from a project by ID"),
+			mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
+			mcp.WithString("apiKeyId", mcp.Required(), mcp.Description("API Key ID")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -1156,6 +1173,8 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"retrieve_project_service_account",
 			mcp.WithDescription("Retrieves a specific service account from a project by ID"),
+			mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
+			mcp.WithString("serviceAccountId", mcp.Required(), mcp.Description("Service Account ID")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
