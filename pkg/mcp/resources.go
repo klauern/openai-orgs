@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -136,21 +137,33 @@ func handleCurrentMembers(_ context.Context, client *openaiorgs.Client, params m
 }
 
 func handleUsageDashboard(_ context.Context, client *openaiorgs.Client, _ map[string]any) (any, error) {
-	startTime := time.Now().AddDate(0, -1, 0).Format(time.RFC3339) // Last month
-	params := map[string]string{"start_time": startTime}
+	startTime := time.Now().AddDate(0, -1, 0)
+	params := map[string]string{"start_time": fmt.Sprintf("%d", startTime.Unix())}
 
 	usageData := make(map[string]any)
-
+	var failures []string
 	if completions, err := client.GetCompletionsUsage(params); err == nil {
 		usageData["completions"] = completions
+	} else {
+		failures = append(failures, fmt.Sprintf("completions: %v", err))
 	}
 	if embeddings, err := client.GetEmbeddingsUsage(params); err == nil {
 		usageData["embeddings"] = embeddings
+	} else {
+		failures = append(failures, fmt.Sprintf("embeddings: %v", err))
 	}
 	if images, err := client.GetImagesUsage(params); err == nil {
 		usageData["images"] = images
+	} else {
+		failures = append(failures, fmt.Sprintf("images: %v", err))
 	}
 
+	if len(usageData) == 0 {
+		return nil, fmt.Errorf("all usage dashboard requests failed: %s", strings.Join(failures, "; "))
+	}
+	if len(failures) > 0 {
+		usageData["errors"] = failures
+	}
 	return usageData, nil
 }
 

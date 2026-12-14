@@ -3,7 +3,8 @@ package openaiorgs
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -777,6 +778,23 @@ func (ur *UsageRecord) String() string {
 		ur.ID, ur.Type, ur.Cost, ur.ProjectID, userInfo, ur.Timestamp.Format(time.RFC3339))
 }
 
+// usageQuery keeps the public map API while encoding comma-separated
+// project IDs as separate query values for the Admin usage endpoints.
+func usageQuery(params map[string]string) url.Values {
+	values := make(url.Values, len(params))
+	for key, value := range params {
+		switch key {
+		case "project_ids", "project_ids[]":
+			for _, id := range strings.Split(value, ",") {
+				values.Add("project_ids[]", strings.TrimSpace(id))
+			}
+		default:
+			values.Set(key, value)
+		}
+	}
+	return values
+}
+
 // GetCompletionsUsage retrieves usage statistics for text completion API calls.
 // The response includes token counts, request counts, and other metrics aggregated
 // by time buckets.
@@ -787,21 +805,15 @@ func (ur *UsageRecord) String() string {
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
-//   - user_id: Filter by specific user
-//   - api_key_id: Filter by specific API key
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
+//   - user_ids[]: Filter by a user
+//   - api_key_ids[]: Filter by an API key
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetCompletionsUsage(queryParams map[string]string) (*CompletionsUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageCompletionsEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
@@ -835,21 +847,15 @@ func (c *Client) GetCompletionsUsage(queryParams map[string]string) (*Completion
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
-//   - user_id: Filter by specific user
-//   - api_key_id: Filter by specific API key
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
+//   - user_ids[]: Filter by a user
+//   - api_key_ids[]: Filter by an API key
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetEmbeddingsUsage(queryParams map[string]string) (*EmbeddingsUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageEmbeddingsEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
@@ -883,21 +889,15 @@ func (c *Client) GetEmbeddingsUsage(queryParams map[string]string) (*EmbeddingsU
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
-//   - user_id: Filter by specific user
-//   - api_key_id: Filter by specific API key
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
+//   - user_ids[]: Filter by a user
+//   - api_key_ids[]: Filter by an API key
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetModerationsUsage(queryParams map[string]string) (*ModerationsUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageModerationsEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
@@ -931,21 +931,15 @@ func (c *Client) GetModerationsUsage(queryParams map[string]string) (*Moderation
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
-//   - user_id: Filter by specific user
-//   - api_key_id: Filter by specific API key
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
+//   - user_ids[]: Filter by a user
+//   - api_key_ids[]: Filter by an API key
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetImagesUsage(queryParams map[string]string) (*ImagesUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageImagesEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
@@ -979,21 +973,15 @@ func (c *Client) GetImagesUsage(queryParams map[string]string) (*ImagesUsageResp
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
-//   - user_id: Filter by specific user
-//   - api_key_id: Filter by specific API key
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
+//   - user_ids[]: Filter by a user
+//   - api_key_ids[]: Filter by an API key
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetAudioSpeechesUsage(queryParams map[string]string) (*AudioSpeechesUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageAudioSpeechesEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
@@ -1027,21 +1015,15 @@ func (c *Client) GetAudioSpeechesUsage(queryParams map[string]string) (*AudioSpe
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
-//   - user_id: Filter by specific user
-//   - api_key_id: Filter by specific API key
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
+//   - user_ids[]: Filter by a user
+//   - api_key_ids[]: Filter by an API key
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetAudioTranscriptionsUsage(queryParams map[string]string) (*AudioTranscriptionsUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageAudioTranscriptionsEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
@@ -1075,19 +1057,13 @@ func (c *Client) GetAudioTranscriptionsUsage(queryParams map[string]string) (*Au
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetVectorStoresUsage(queryParams map[string]string) (*VectorStoresUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageVectorStoresEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
@@ -1121,19 +1097,13 @@ func (c *Client) GetVectorStoresUsage(queryParams map[string]string) (*VectorSto
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetCodeInterpreterUsage(queryParams map[string]string) (*CodeInterpreterUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageCodeInterpreterEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
@@ -1167,19 +1137,13 @@ func (c *Client) GetCodeInterpreterUsage(queryParams map[string]string) (*CodeIn
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
 //
 // Returns the cost statistics or an error if the request fails.
 func (c *Client) GetCostsUsage(queryParams map[string]string) (*CostsUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageCostsEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)

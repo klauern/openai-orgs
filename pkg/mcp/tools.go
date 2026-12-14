@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
+	"time"
 
 	openaiorgs "github.com/klauern/openai-orgs"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -51,10 +53,15 @@ func (ps *ParamSchema) ToMCPParameterSchema() map[string]any {
 			fieldType = "number"
 		case reflect.Bool:
 			fieldType = "boolean"
+		case reflect.Slice:
+			fieldType = "array"
 		}
 		prop := map[string]any{
 			"type":        fieldType,
 			"description": f.Description,
+		}
+		if f.Type == reflect.Slice {
+			prop["items"] = map[string]string{"type": "string"}
 		}
 		if len(f.Enum) > 0 {
 			prop["enum"] = f.Enum
@@ -89,6 +96,29 @@ func (ps *ParamSchema) ExtractAndValidate(req mcp.CallToolRequest) (map[string]a
 			if field.Required {
 				return nil, fmt.Errorf("missing required parameter: %s", field.Name)
 			}
+			continue
+		}
+		if field.Type == reflect.Slice {
+			items, ok := val.([]any)
+			if !ok {
+				if strings, ok := val.([]string); ok {
+					items = make([]any, len(strings))
+					for i, item := range strings {
+						items[i] = item
+					}
+				} else {
+					return nil, fmt.Errorf("parameter '%s' must be an array of strings", field.Name)
+				}
+			}
+			strings := make([]string, len(items))
+			for i, item := range items {
+				str, ok := item.(string)
+				if !ok {
+					return nil, fmt.Errorf("parameter '%s' must be an array of strings", field.Name)
+				}
+				strings[i] = str
+			}
+			params[field.Name] = strings
 			continue
 		}
 		if field.Type == reflect.Bool {
@@ -977,7 +1007,8 @@ func AddTools(s *server.MCPServer) {
 		schema := ParamSchema{
 			Fields: []ParamField{
 				{Name: "type", Required: true, Type: reflect.String, Description: "Usage type (completions, embeddings, moderations, images, audio_speeches, audio_transcriptions, vector_stores, code_interpreter, costs)"},
-				{Name: "startTime", Required: false, Type: reflect.String, Description: "Start time (RFC3339)"},
+				{Name: "startTime", Required: false, Type: reflect.String, Description: "Start time (RFC3339; defaults to the last 30 days)"},
+				{Name: "projectIds", Required: false, Type: reflect.Slice, Description: "Project IDs to filter by"},
 				{Name: "endTime", Required: false, Type: reflect.String, Description: "End time (RFC3339)"},
 			},
 		}
@@ -986,8 +1017,9 @@ func AddTools(s *server.MCPServer) {
 				"get_usage",
 				mcp.WithDescription("Retrieves usage statistics for a given type (completions, embeddings, etc.)"),
 				mcp.WithString("type", mcp.Required(), mcp.Description("Usage type (completions, embeddings, moderations, images, audio_speeches, audio_transcriptions, vector_stores, code_interpreter, costs")),
-				mcp.WithString("startTime", mcp.Description("Start time (RFC3339)")),
+				mcp.WithString("startTime", mcp.Description("Start time (RFC3339; defaults to the last 30 days)")),
 				mcp.WithString("endTime", mcp.Description("End time (RFC3339)")),
+				mcp.WithArray("projectIds", mcp.Description("Project IDs to filter by"), mcp.WithStringItems()),
 			),
 			GenericToolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -995,11 +1027,16 @@ func AddTools(s *server.MCPServer) {
 					if err != nil {
 						return nil, err
 					}
-					startTime := ""
-					if v, ok, err := optionalString(params, "startTime"); err != nil {
+					startTime, ok, err := optionalString(params, "startTime")
+					if err != nil {
 						return nil, err
-					} else if ok {
-						startTime = v
+					}
+					start := time.Now().AddDate(0, 0, -30)
+					if ok {
+						start, err = time.Parse(time.RFC3339, startTime)
+					}
+					if err != nil {
+						return nil, fmt.Errorf("invalid startTime (expected RFC3339): %w", err)
 					}
 					endTime := ""
 					if v, ok, err := optionalString(params, "endTime"); err != nil {
@@ -1007,12 +1044,19 @@ func AddTools(s *server.MCPServer) {
 					} else if ok {
 						endTime = v
 					}
-					queryParams := map[string]string{}
-					if startTime != "" {
-						queryParams["start_time"] = startTime
-					}
+					queryParams := map[string]string{"start_time": fmt.Sprintf("%d", start.Unix())}
 					if endTime != "" {
-						queryParams["end_time"] = endTime
+						end, err := time.Parse(time.RFC3339, endTime)
+						if err != nil {
+							return nil, fmt.Errorf("invalid endTime (expected RFC3339): %w", err)
+						}
+						if end.Unix() <= start.Unix() {
+							return nil, fmt.Errorf("endTime must be after startTime")
+						}
+						queryParams["end_time"] = fmt.Sprintf("%d", end.Unix())
+					}
+					if projectIDs, ok := params["projectIds"].([]string); ok && len(projectIDs) > 0 {
+						queryParams["project_ids"] = strings.Join(projectIDs, ",")
 					}
 					switch typeStr {
 					case "completions":
