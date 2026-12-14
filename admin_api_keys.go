@@ -1,6 +1,8 @@
 package openaiorgs
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -23,8 +25,27 @@ type AdminAPIKey struct {
 	CreatedAt UnixSeconds `json:"created_at"`
 	// LastUsedAt is the timestamp when this API key was last used.
 	LastUsedAt UnixSeconds `json:"last_used_at"`
-	// Scopes define the permissions granted to this API key.
-	Scopes []string `json:"scopes"`
+	// Scopes is retained for compatibility with historical responses; creation does not support scopes.
+	Scopes []string `json:"scopes,omitempty"`
+	// Value is returned only by the create endpoint and is never serialized.
+	Value     string          `json:"-"`
+	Owner     json.RawMessage `json:"owner,omitempty"`
+	ExpiresAt UnixSeconds     `json:"expires_at,omitempty"`
+}
+
+// UnmarshalJSON captures a create-only secret while keeping it out of all marshaled output.
+func (ak *AdminAPIKey) UnmarshalJSON(data []byte) error {
+	type safeKey AdminAPIKey
+	var decoded struct {
+		*safeKey
+		Value string `json:"value"`
+	}
+	decoded.safeKey = (*safeKey)(ak)
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	ak.Value = decoded.Value
+	return nil
 }
 
 // ListAdminAPIKeys retrieves a paginated list of organization API keys.
@@ -47,18 +68,32 @@ func (c *Client) ListAdminAPIKeys(limit int, after string) (*ListResponse[AdminA
 	return Get[AdminAPIKey](c.client, AdminAPIKeysEndpoint, queryParams)
 }
 
-// CreateAdminAPIKey creates a new organization API key.
-//
-// Parameters:
-//   - name: A human-readable name for the API key
-//   - scopes: List of permission scopes to grant to the key
-//
-// Returns the newly created AdminAPIKey or an error if creation fails.
-// Note: The full API key value is only returned once upon creation.
+// AdminAPIKeyCreateOptions configures organization admin key creation on *Client.
+// ExpiresInSeconds, when set, must be between 1 and 31536000. The legacy
+// OpenAIOrgsClient interface remains unchanged for compatibility.
+type AdminAPIKeyCreateOptions struct {
+	ExpiresInSeconds *int64 `json:"expires_in_seconds,omitempty"`
+}
+
+// CreateAdminAPIKey preserves the legacy signature. Admin key scopes are unsupported.
 func (c *Client) CreateAdminAPIKey(name string, scopes []string) (*AdminAPIKey, error) {
-	body := map[string]any{
-		"name":   name,
-		"scopes": scopes,
+	if len(scopes) != 0 {
+		return nil, errors.New("admin API key scopes are not supported")
+	}
+	return c.CreateAdminAPIKeyWithOptions(name, AdminAPIKeyCreateOptions{})
+}
+
+// CreateAdminAPIKeyWithOptions creates a key and returns its one-time value.
+// This expiry-aware method is available on the concrete *Client; it does not
+// change the legacy OpenAIOrgsClient interface. ExpiresInSeconds must be from
+// 1 through 31536000 when specified.
+func (c *Client) CreateAdminAPIKeyWithOptions(name string, options AdminAPIKeyCreateOptions) (*AdminAPIKey, error) {
+	if options.ExpiresInSeconds != nil && (*options.ExpiresInSeconds < 1 || *options.ExpiresInSeconds > 31536000) {
+		return nil, errors.New("expires_in_seconds must be between 1 and 31536000")
+	}
+	body := map[string]any{"name": name}
+	if options.ExpiresInSeconds != nil {
+		body["expires_in_seconds"] = *options.ExpiresInSeconds
 	}
 	return Post[AdminAPIKey](c.client, AdminAPIKeysEndpoint, body)
 }
@@ -85,11 +120,16 @@ func (c *Client) DeleteAdminAPIKey(apiKeyID string) error {
 
 // String returns a human-readable string representation of the AdminAPIKey.
 // It includes the key's ID, name, and a comma-separated list of scopes if any exist.
-func (ak *AdminAPIKey) String() string {
+func (ak AdminAPIKey) String() string {
 	scopeInfo := "no scopes"
 	if len(ak.Scopes) > 0 {
 		scopeInfo = fmt.Sprintf("scopes:%s", strings.Join(ak.Scopes, ","))
 	}
 	return fmt.Sprintf("AdminAPIKey{ID: %s, Name: %s, %s}",
 		ak.ID, ak.Name, scopeInfo)
+}
+
+// GoString returns a safe representation for Go-syntax formatting.
+func (ak AdminAPIKey) GoString() string {
+	return ak.String()
 }

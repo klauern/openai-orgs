@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	openaiorgs "github.com/klauern/openai-orgs"
 	"github.com/urfave/cli/v3"
 )
 
@@ -39,11 +40,9 @@ func createAdminAPIKeyCommand() *cli.Command {
 		Usage: "Create a new organization API key",
 		Flags: []cli.Flag{
 			nameFlag,
-			&cli.StringSliceFlag{
-				Name:     "scopes",
-				Usage:    "API key scopes (comma-separated)",
-				Required: true,
-			},
+			&cli.Int64Flag{Name: "expires-in-seconds", Usage: "Key lifetime in seconds (1 to 31536000)"},
+			keyFileFlag(),
+			&cli.StringSliceFlag{Name: "scopes", Usage: "Unsupported (admin keys do not support scopes)"},
 		},
 		Action: createAdminAPIKey,
 	}
@@ -107,11 +106,41 @@ func createAdminAPIKey(ctx context.Context, cmd *cli.Command) error {
 	client := newClient(ctx, cmd)
 
 	name := cmd.String("name")
-	scopes := cmd.StringSlice("scopes")
-
-	apiKey, err := client.CreateAdminAPIKey(name, scopes)
+	if len(cmd.StringSlice("scopes")) != 0 {
+		return fmt.Errorf("admin API key scopes are not supported")
+	}
+	if cmd.IsSet("expires-in-seconds") && (cmd.Int64("expires-in-seconds") < 1 || cmd.Int64("expires-in-seconds") > 31536000) {
+		return fmt.Errorf("--expires-in-seconds must be between 1 and 31536000")
+	}
+	if cmd.String("key-file") == "" {
+		warnKeyFileOmitted("admin API key")
+	}
+	keyFile, err := prepareOneTimeKeyFile(cmd.String("key-file"))
+	if err != nil {
+		return err
+	}
+	keepKeyFile := false
+	if keyFile != nil {
+		defer func() {
+			if !keepKeyFile {
+				cleanupOneTimeKeyFile(cmd.String("key-file"), keyFile)
+			}
+		}()
+	}
+	options := openaiorgs.AdminAPIKeyCreateOptions{}
+	if cmd.IsSet("expires-in-seconds") {
+		value := cmd.Int64("expires-in-seconds")
+		options.ExpiresInSeconds = &value
+	}
+	apiKey, err := client.CreateAdminAPIKeyWithOptions(name, options)
 	if err != nil {
 		return wrapError("create admin API key", err)
+	}
+	if keyFile != nil {
+		if err := writeOneTimeKey(keyFile, apiKey.Value); err != nil {
+			return err
+		}
+		keepKeyFile = true
 	}
 
 	fmt.Printf("API Key created:\n")
