@@ -408,6 +408,104 @@ func TestEmptyAuditLogs(t *testing.T) {
 	})
 }
 
+func TestOutputPrettyRendersRemainingDetailTypes(t *testing.T) {
+	apiCreated := &openaiorgs.APIKeyCreated{ID: "created"}
+	apiCreated.Data.Scopes = []string{"read", "write"}
+	apiUpdated := &openaiorgs.APIKeyUpdated{ID: "updated"}
+	apiUpdated.ChangesRequested.Scopes = []string{"admin"}
+	organization := &openaiorgs.OrganizationUpdated{ID: "org"}
+	organization.ChangesRequested.Name = "Acme"
+	rateLimit := &openaiorgs.RateLimitUpdated{ID: "rate"}
+	rateLimit.ChangesRequested.MaxRequestsPer1Minute = 1
+	rateLimit.ChangesRequested.MaxTokensPer1Minute = 2
+	rateLimit.ChangesRequested.MaxImagesPer1Minute = 3
+	rateLimit.ChangesRequested.MaxAudioMegabytesPer1Minute = 4
+	rateLimit.ChangesRequested.MaxRequestsPer1Day = 5
+	rateLimit.ChangesRequested.Batch1DayMaxInputTokens = 6
+	serviceCreated := &openaiorgs.ServiceAccountCreated{ID: "created"}
+	serviceCreated.Data.Role = "owner"
+	serviceUpdated := &openaiorgs.ServiceAccountUpdated{ID: "updated"}
+	serviceUpdated.ChangesRequested.Role = "member"
+	userUpdated := &openaiorgs.UserUpdated{ID: "updated"}
+	userUpdated.ChangesRequested.Role = "owner"
+	projectUpdated := &openaiorgs.ProjectUpdated{ID: "project"}
+	projectUpdated.ChangesRequested.Title = "New title"
+	tests := []struct {
+		name    string
+		details interface{}
+		want    string
+	}{
+		{"API key created scopes", apiCreated, "Scopes: read, write"},
+		{"API key updated", apiUpdated, "New scopes: admin"},
+		{"API key deleted", &openaiorgs.APIKeyDeleted{ID: "deleted"}, "API Key deleted with ID: deleted"},
+		{"invite accepted", &openaiorgs.InviteAccepted{ID: "accepted"}, "Invite accepted with ID: accepted"},
+		{"invite deleted", &openaiorgs.InviteDeleted{ID: "deleted"}, "Invite deleted with ID: deleted"},
+		{"logout failed", &openaiorgs.LogoutFailed{ErrorCode: "bad", ErrorMessage: "denied"}, "Logout failed"},
+		{"organization updated", organization, "New name: Acme"},
+		{"project updated", projectUpdated, "New title: New title"},
+		{"project archived", &openaiorgs.ProjectArchived{ID: "archived"}, "Project archived with ID: archived"},
+		{"rate limit updated", rateLimit, "Batch max input tokens per day: 6"},
+		{"rate limit deleted", &openaiorgs.RateLimitDeleted{ID: "deleted"}, "Rate limit deleted with ID: deleted"},
+		{"service account created", serviceCreated, "Role: owner"},
+		{"service account updated", serviceUpdated, "New role: member"},
+		{"service account deleted", &openaiorgs.ServiceAccountDeleted{ID: "deleted"}, "Service account deleted with ID: deleted"},
+		{"user updated", userUpdated, "New role: owner"},
+		{"user deleted", &openaiorgs.UserDeleted{ID: "deleted"}, "User deleted with ID: deleted"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			output := captureOutput(func() {
+				if err := outputPretty(createTestResponse(createTestAuditLog("log", tc.name, tc.details)), false); err != nil {
+					t.Fatalf("outputPretty: %v", err)
+				}
+			})
+			if !strings.Contains(output, tc.want) {
+				t.Errorf("output missing %q: %s", tc.want, output)
+			}
+		})
+	}
+}
+
+func TestListAuditLogsRejectsInvalidDatesBeforeRequest(t *testing.T) {
+	for _, tc := range []struct{ flag, value, want string }{
+		{flag: "--start-date", value: "not-a-date", want: "invalid start-date format"},
+		{flag: "--end-date", value: "not-a-date", want: "invalid end-date format"},
+	} {
+		t.Run(tc.flag, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			err := h.runCmd(AuditLogsCommand(), []string{"audit-logs", tc.flag, tc.value})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+			h.assertRequest("GET", "/organization/audit_logs", 0)
+		})
+	}
+}
+
+func TestListAuditLogsPassesCombinedFilters(t *testing.T) {
+	h := newCmdTestHelper(t)
+	defer h.cleanup()
+	endpoint := "/organization/audit_logs"
+	httpmock.RegisterResponder("GET", testBaseURL+endpoint, func(req *http.Request) (*http.Response, error) {
+		query := req.URL.Query()
+		for key, want := range map[string]string{
+			"limit": "12", "after": "log_after", "before": "log_before",
+			"effective_at[gte]": "1704067200", "effective_at[lte]": "1704153600",
+		} {
+			if got := query.Get(key); got != want {
+				t.Errorf("query[%q] = %q, want %q (all query: %v)", key, got, want, query)
+			}
+		}
+		return httpmock.NewJsonResponse(200, createTestResponse())
+	})
+	err := h.runCmd(AuditLogsCommand(), []string{"audit-logs", "--limit", "12", "--after", "log_after", "--before", "log_before", "--start-date", "2024-01-01T00:00:00Z", "--end-date", "2024-01-02T00:00:00Z", "--output", "json", "--verbose"})
+	if err != nil {
+		t.Fatalf("run command: %v", err)
+	}
+	h.assertRequest("GET", endpoint, 1)
+}
+
 func TestListAuditLogsCommand(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		h := newCmdTestHelper(t)
@@ -473,7 +571,13 @@ func TestListAuditLogsCommand(t *testing.T) {
 			func(req *http.Request) (*http.Response, error) {
 				callCount++
 				if callCount == 1 {
+					if req.URL.Query().Get("after") != "" {
+						t.Errorf("first page after = %q", req.URL.Query().Get("after"))
+					}
 					return httpmock.NewJsonResponse(200, page1)
+				}
+				if req.URL.Query().Get("after") != "log_page1" {
+					t.Errorf("second page after = %q", req.URL.Query().Get("after"))
 				}
 				return httpmock.NewJsonResponse(200, page2)
 			},

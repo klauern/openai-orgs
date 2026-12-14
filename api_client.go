@@ -1,9 +1,11 @@
 package openaiorgs
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-resty/resty/v2"
@@ -17,6 +19,11 @@ var _ OpenAIOrgsClient = (*Client)(nil)
 
 // Client represents an OpenAI Organizations API client.
 // It handles authentication, request retries, and provides methods for interacting with the API.
+// By default, GET and HEAD requests are retried up to 20 times after 429 or 5xx
+// responses or transport errors. Non-idempotent methods are never retried. Retries
+// use exponential backoff starting at 5 seconds and capped at 5 minutes. The
+// underlying HTTP client's timeout applies to each attempt; a request context, when
+// set, can bound the total operation including retry waits.
 type Client struct {
 	// client is the underlying HTTP client used for making requests.
 	client *resty.Client
@@ -24,15 +31,24 @@ type Client struct {
 	BaseURL string
 }
 
-// withLowRateLimits configures a resty client with conservative rate limiting settings.
-// It sets up retry behavior for 5xx errors and rate limit (429) responses.
+// withLowRateLimits configures conservative, bounded retries for safe HTTP methods.
 func withLowRateLimits(client *resty.Client) *resty.Client {
 	return client.
 		SetRetryCount(20).
 		SetRetryWaitTime(5 * time.Second).
 		SetRetryMaxWaitTime(5 * time.Minute).
 		AddRetryCondition(func(response *resty.Response, err error) bool {
-			return response.StatusCode() >= 500 || response.StatusCode() == 429
+			if response == nil || response.Request == nil {
+				return false
+			}
+			method := response.Request.Method
+			if method != http.MethodGet && method != http.MethodHead {
+				return false
+			}
+			if err != nil && response.RawResponse == nil {
+				return true
+			}
+			return response.StatusCode() >= 500 || response.StatusCode() == http.StatusTooManyRequests
 		})
 }
 
@@ -56,10 +72,20 @@ func NewClient(baseURL, token string) *Client {
 	}
 }
 
-// SetRetryCount sets the number of retries for the underlying HTTP client.
-// This is useful in tests to disable retries by setting count to 0.
+// SetRetryCount sets the maximum number of retries for the underlying HTTP client.
+// Setting count to 0 disables retries. The default is 20 retries for safe GET/HEAD
+// requests on 429, 5xx, and transport errors. Other methods are not retried.
 func (c *Client) SetRetryCount(count int) {
 	c.client.SetRetryCount(count)
+}
+
+// SetRequestContext binds every HTTP attempt made by this client, including retries,
+// to ctx. MCP handlers create a dedicated client per request before calling this.
+func (c *Client) SetRequestContext(ctx context.Context) {
+	c.client.OnBeforeRequest(func(_ *resty.Client, request *resty.Request) error {
+		request.SetContext(ctx)
+		return nil
+	})
 }
 
 // GetHTTPClient returns the underlying *http.Client for use with httpmock
@@ -68,7 +94,35 @@ func (c *Client) GetHTTPClient() *http.Client {
 	return c.client.GetClient()
 }
 
+// apiError returns a safe error for an unsuccessful HTTP response. Response bodies
+// are intentionally omitted because they may contain credentials or other secrets.
+func apiError(resp *resty.Response) error {
+	message := fmt.Sprintf("API request failed with status code %d", resp.StatusCode())
+	if requestID := safeRequestID(resp.Header().Get("X-Request-ID")); requestID != "" {
+		message += fmt.Sprintf(" (request ID: %s)", requestID)
+	}
+	return fmt.Errorf("%s", message)
+}
+
+// safeRequestID accepts only a short, printable identifier suitable for error output.
+func safeRequestID(requestID string) string {
+	if !strings.HasPrefix(requestID, "req_") || len(requestID) > 128 {
+		return ""
+	}
+	for _, char := range requestID {
+		if (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
+			(char >= '0' && char <= '9') || char == '-' || char == '_' {
+			continue
+		}
+		return ""
+	}
+	return requestID
+}
+
 // GetSingle makes a GET request to retrieve a single resource of type T.
+// It retries transport errors and, with the client's configured retry policy, 429
+// and 5xx responses. The HTTP client timeout applies per attempt; a request context
+// can bound the operation including retries.
 // It handles JSON unmarshaling and error wrapping.
 // Returns a pointer to the resource and any error encountered.
 func GetSingle[T any](client *resty.Client, endpoint string) (*T, error) {
@@ -80,7 +134,7 @@ func GetSingle[T any](client *resty.Client, endpoint string) (*T, error) {
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	var result T
@@ -93,6 +147,9 @@ func GetSingle[T any](client *resty.Client, endpoint string) (*T, error) {
 }
 
 // Get makes a GET request to retrieve a list of resources of type T.
+// It retries transport errors and, with the client's configured retry policy, 429
+// and 5xx responses. The HTTP client timeout applies per attempt; a request context
+// can bound the operation including retries.
 // It supports query parameters and handles pagination through the ListResponse type.
 // Returns a pointer to the ListResponse containing the resources and any error encountered.
 func Get[T any](client *resty.Client, endpoint string, queryParams map[string]string) (*ListResponse[T], error) {
@@ -105,7 +162,7 @@ func Get[T any](client *resty.Client, endpoint string, queryParams map[string]st
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	var listResp ListResponse[T]
@@ -130,7 +187,7 @@ func Post[T any](client *resty.Client, endpoint string, body any) (*T, error) {
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
 	var result T
@@ -151,7 +208,7 @@ func Delete(client *resty.Client, endpoint string) error {
 	}
 
 	if resp.IsError() {
-		return fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return apiError(resp)
 	}
 
 	return nil

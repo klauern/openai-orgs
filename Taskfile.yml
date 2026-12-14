@@ -30,9 +30,15 @@ tasks:
       - golangci-lint run
 
   fmt:
-    desc: Format Go code
+    desc: Check Go formatting with gofumpt v0.12.0
     cmds:
-      - gofmt -s -w -e .
+      - |
+        unformatted="$(go run mvdan.cc/gofumpt@v0.12.0 -l .)"
+        if [ -n "$unformatted" ]; then
+          printf 'The following files need gofumpt formatting:\n%s\n' "$unformatted"
+          go run mvdan.cc/gofumpt@v0.12.0 -d .
+          exit 1
+        fi
 
   test:
     desc: Run tests with coverage
@@ -64,6 +70,6 @@ tasks:
       - go install -v ./cmd/mcp
 
   mcp:dev:
-    desc: Run the modelcontexprotocol inspector
+    desc: Run the MCP inspector (configure OPENAI_API_KEY in the inspector UI if needed)
     cmds:
-      - npx @modelcontextprotocol/inspector -e OPENAI_API_KEY=$OPENAI_API_KEY go run cmd/mcp/main.go
+      - npx @modelcontextprotocol/inspector go run cmd/mcp/main.go

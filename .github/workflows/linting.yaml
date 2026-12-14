@@ -4,13 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 permissions:
-  contents: write
-  pull-requests: write
-  checks: write
-  issues: write
+  contents: read
 
 jobs:
   lint:

@@ -1,35 +1,18 @@
 package openaiorgs
 
 import (
+	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
-	"time"
 )
 
 func TestListProjectServiceAccounts(t *testing.T) {
 	h := newTestHelper(t)
 	defer h.cleanup()
 
-	// Mock response data
-	now := time.Now()
-	mockAccounts := []ProjectServiceAccount{
-		{
-			Object:    "project_service_account",
-			ID:        "service_account_123",
-			Name:      "Test Service Account",
-			Role:      "admin",
-			CreatedAt: UnixSeconds(now),
-			APIKey:    nil,
-		},
-	}
-
-	// Register mock response
-	response := ListResponse[ProjectServiceAccount]{
-		Object:  "list",
-		Data:    mockAccounts,
-		FirstID: "service_account_123",
-		LastID:  "service_account_123",
-		HasMore: false,
-	}
+	// Use raw wire JSON so mock response encoding cannot omit one-time secret fields.
+	response := json.RawMessage(`{"object":"list","data":[{"object":"project_service_account","id":"service_account_123","name":"Test Service Account","role":"admin","created_at":1700000000}],"first_id":"service_account_123","last_id":"service_account_123","has_more":false}`)
 	h.mockResponse("GET", "/organization/projects/proj_123/service_accounts", 200, response)
 
 	// Make the API call
@@ -43,11 +26,11 @@ func TestListProjectServiceAccounts(t *testing.T) {
 		t.Errorf("Expected 1 service account, got %d", len(accounts.Data))
 		return
 	}
-	if mockAccounts[0].ID != accounts.Data[0].ID {
-		t.Errorf("Expected ID %s, got %s", mockAccounts[0].ID, accounts.Data[0].ID)
+	if accounts.Data[0].ID != "service_account_123" {
+		t.Errorf("Expected ID service_account_123, got %s", accounts.Data[0].ID)
 	}
-	if mockAccounts[0].Name != accounts.Data[0].Name {
-		t.Errorf("Expected Name %s, got %s", mockAccounts[0].Name, accounts.Data[0].Name)
+	if accounts.Data[0].Name != "Test Service Account" {
+		t.Errorf("Expected Name Test Service Account, got %s", accounts.Data[0].Name)
 	}
 
 	// Verify the request was made
@@ -58,22 +41,8 @@ func TestCreateProjectServiceAccount(t *testing.T) {
 	h := newTestHelper(t)
 	defer h.cleanup()
 
-	mockAccount := ProjectServiceAccount{
-		Object:    "project_service_account",
-		ID:        "service_account_123",
-		Name:      "New Service Account",
-		Role:      "admin",
-		CreatedAt: UnixSeconds(time.Now()),
-		APIKey: &ProjectServiceAccountAPIKey{
-			Object:    "project_service_account_api_key",
-			Value:     "sk-api-key-123",
-			Name:      nil,
-			CreatedAt: UnixSeconds(time.Now()),
-			ID:        "api_key_123",
-		},
-	}
-
-	h.mockResponse("POST", "/organization/projects/proj_123/service_accounts", 200, mockAccount)
+	const serviceSecret = "sk-api-key-123"
+	h.mockResponse("POST", "/organization/projects/proj_123/service_accounts", 200, json.RawMessage(`{"object":"project_service_account","id":"service_account_123","name":"New Service Account","role":"admin","created_at":1700000000,"api_key":{"object":"project_service_account_api_key","value":"sk-api-key-123","name":null,"created_at":1700000000,"id":"api_key_123"}}`))
 
 	// Make the API call
 	account, err := h.client.CreateProjectServiceAccount("proj_123", "New Service Account")
@@ -85,11 +54,29 @@ func TestCreateProjectServiceAccount(t *testing.T) {
 		t.Error("Expected service account, got nil")
 		return
 	}
-	if mockAccount.ID != account.ID {
-		t.Errorf("Expected ID %s, got %s", mockAccount.ID, account.ID)
+	if account.ID != "service_account_123" {
+		t.Errorf("Expected ID service_account_123, got %s", account.ID)
 	}
-	if mockAccount.Name != account.Name {
-		t.Errorf("Expected Name %s, got %s", mockAccount.Name, account.Name)
+	if account.Name != "New Service Account" {
+		t.Errorf("Expected Name New Service Account, got %s", account.Name)
+	}
+	if account.APIKey == nil || account.APIKey.Value != serviceSecret {
+		t.Fatalf("service account key value not readable after creation: %#v", account.APIKey)
+	}
+	for _, rendered := range []string{
+		account.APIKey.String(), fmt.Sprintf("%v", *account.APIKey), fmt.Sprintf("%+v", *account.APIKey),
+		fmt.Sprintf("%v", account.APIKey), fmt.Sprintf("%+v", account.APIKey), fmt.Sprintf("%#v", *account.APIKey),
+	} {
+		if strings.Contains(rendered, serviceSecret) {
+			t.Errorf("service account key value leaked through formatting: %s", rendered)
+		}
+	}
+	encoded, err := json.Marshal(account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), serviceSecret) {
+		t.Errorf("service account key value leaked through JSON: %s", encoded)
 	}
 
 	// Verify the request was made
@@ -101,16 +88,7 @@ func TestRetrieveProjectServiceAccount(t *testing.T) {
 	defer h.cleanup()
 
 	accountID := "service_account_123"
-	mockAccount := ProjectServiceAccount{
-		Object:    "project_service_account",
-		ID:        accountID,
-		Name:      "Test Service Account",
-		Role:      "admin",
-		CreatedAt: UnixSeconds(time.Now()),
-		APIKey:    nil,
-	}
-
-	h.mockResponse("GET", "/organization/projects/proj_123/service_accounts/"+accountID, 200, mockAccount)
+	h.mockResponse("GET", "/organization/projects/proj_123/service_accounts/"+accountID, 200, json.RawMessage(`{"object":"project_service_account","id":"service_account_123","name":"Test Service Account","role":"admin","created_at":1700000000}`))
 
 	// Make the API call
 	account, err := h.client.RetrieveProjectServiceAccount("proj_123", accountID)
@@ -122,8 +100,8 @@ func TestRetrieveProjectServiceAccount(t *testing.T) {
 		t.Error("Expected service account, got nil")
 		return
 	}
-	if mockAccount.ID != account.ID {
-		t.Errorf("Expected ID %s, got %s", mockAccount.ID, account.ID)
+	if account.ID != accountID {
+		t.Errorf("Expected ID %s, got %s", accountID, account.ID)
 	}
 
 	// Verify the request was made

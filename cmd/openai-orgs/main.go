@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/klauern/openai-orgs/cmd"
 	"github.com/urfave/cli/v3"
@@ -32,27 +33,22 @@ func main() {
 		},
 		Flags: []cli.Flag{
 			&cli.StringFlag{
-				Name:  "output",
-				Usage: "Output format (default: pretty)",
-				Value: "pretty",
-				Action: func(ctx context.Context, cmd *cli.Command, value string) error {
-					if value == "" {
-						return nil
-					}
-					validFormats := []string{"pretty", "json", "jsonl"}
-					for _, format := range validFormats {
-						if format == value {
-							return nil
-						}
-					}
-					return fmt.Errorf("invalid output format: %s (valid formats: %v)", value, validFormats)
-				},
+				Name:   "output",
+				Usage:  "Output format (default: pretty)",
+				Value:  "pretty",
+				Action: cmd.ValidateOutputFormat,
 			},
 			&cli.StringFlag{
 				Name:     "api-key",
 				Usage:    "OpenAI API key (can be set via OPENAI_API_KEY environment variable)",
 				Sources:  cli.EnvVars("OPENAI_API_KEY"),
 				Required: true,
+				Action: func(_ context.Context, _ *cli.Command, value string) error {
+					if strings.TrimSpace(value) == "" {
+						return fmt.Errorf("a non-empty API key is required")
+					}
+					return nil
+				},
 			},
 		},
 	}

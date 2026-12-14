@@ -1,20 +1,20 @@
 name: Run tests and upload coverage
 
-on: push
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
   test:
-    name: Run tests and collect coverage
+    name: Build, test, and collect coverage
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v6
@@ -22,10 +22,17 @@ jobs:
           go-version-file: "go.mod"
           cache: true
 
+      - name: Build executables
+        run: |
+          go build -o /tmp/openai-orgs ./cmd/openai-orgs
+          go build -o /tmp/openai-orgs-mcp ./cmd/mcp
+
       - name: Run tests
-        run: go test -coverprofile=coverage.txt
+        run: go test -timeout=120s -coverprofile=coverage.out ./...
 
       - name: Upload results to Codecov
         uses: codecov/codecov-action@v7
+        continue-on-error: true
         with:
+          files: ./coverage.out
           token: ${{ secrets.CODECOV_TOKEN }}

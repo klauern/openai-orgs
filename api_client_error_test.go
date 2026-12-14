@@ -94,6 +94,111 @@ func TestAPIClient_ErrorHandling(t *testing.T) {
 	})
 }
 
+func TestClientTransportAndMalformedSuccessErrors(t *testing.T) {
+	h := newTestHelper(t)
+	defer h.cleanup()
+	c := h.client
+	for _, tc := range []struct {
+		method, path string
+		call         func() error
+	}{
+		{"GET", "/certificates/c", func() error { _, err := c.GetCertificate("c", true); return err }},
+		{"DELETE", "/certificates/c", func() error { _, err := c.DeleteCertificate("c"); return err }},
+		{"GET", "/invites/i", func() error { _, err := c.RetrieveInvite("i"); return err }},
+		{"POST", "/invites", func() error { _, err := c.CreateInvite("mock@example.org", "reader"); return err }},
+	} {
+		t.Run(tc.method+tc.path, func(t *testing.T) {
+			endpoint := testBaseURL + "/organization" + tc.path
+			httpmock.RegisterResponder(tc.method, endpoint, httpmock.NewErrorResponder(http.ErrServerClosed))
+			if err := tc.call(); err == nil || !strings.Contains(err.Error(), http.ErrServerClosed.Error()) {
+				t.Fatalf("expected transport error, got %v", err)
+			}
+			httpmock.RegisterResponder(tc.method, endpoint, httpmock.NewStringResponder(200, `{"key":"synthetic-secret"`))
+			if err := tc.call(); err == nil || !strings.Contains(err.Error(), "unmarshaling") || strings.Contains(err.Error(), "synthetic-secret") {
+				t.Fatalf("expected decode error without payload, got %v", err)
+			}
+		})
+	}
+}
+
+func TestHTTPErrorOmitsBodyAndIncludesSafeRequestID(t *testing.T) {
+	h := newTestHelper(t)
+	defer h.cleanup()
+
+	const secretBody = `{"error":"synthetic-secret-value"}`
+	responder := func(req *http.Request) (*http.Response, error) {
+		resp, err := httpmock.NewStringResponder(http.StatusUnauthorized, secretBody)(req)
+		if err != nil {
+			return nil, err
+		}
+		resp.Header.Set("X-Request-ID", "req_safe-123")
+		return resp, nil
+	}
+	httpmock.RegisterResponder("GET", testBaseURL+AdminAPIKeysEndpoint, responder)
+
+	_, err := h.client.ListAdminAPIKeys(0, "")
+	if err == nil {
+		t.Fatal("expected HTTP error")
+	}
+	if !strings.Contains(err.Error(), "API request failed with status code 401") {
+		t.Errorf("expected status substring, got %q", err)
+	}
+	if !strings.Contains(err.Error(), "req_safe-123") {
+		t.Errorf("expected safe request ID, got %q", err)
+	}
+	if strings.Contains(err.Error(), "synthetic-secret-value") {
+		t.Errorf("error leaked response body: %q", err)
+	}
+}
+
+func TestCertificateAndUsageErrorsOmitResponseBodies(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		endpoint string
+		request  func(*Client) error
+	}{
+		{
+			name:     "certificate",
+			endpoint: testBaseURL + OrganizationCertificatesEndpoint + "/cert_test",
+			request: func(client *Client) error {
+				_, err := client.GetCertificate("cert_test", false)
+				return err
+			},
+		},
+		{
+			name:     "usage",
+			endpoint: testBaseURL + usageCompletionsEndpoint,
+			request: func(client *Client) error {
+				_, err := client.GetCompletionsUsage(nil)
+				return err
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newTestHelper(t)
+			defer h.cleanup()
+			httpmock.RegisterResponder("GET", test.endpoint,
+				httpmock.NewStringResponder(http.StatusBadRequest, `{"error":"synthetic-secret-value"}`))
+
+			err := test.request(h.client)
+			if err == nil || !strings.Contains(err.Error(), "API request failed with status code 400") {
+				t.Fatalf("expected status error, got %v", err)
+			}
+			if strings.Contains(err.Error(), "synthetic-secret-value") {
+				t.Errorf("error leaked response body: %q", err)
+			}
+		})
+	}
+}
+
+func TestSafeRequestIDRejectsUnsafeValues(t *testing.T) {
+	for _, requestID := range []string{"req_contains space", "req_line\nbreak", "req_" + strings.Repeat("a", 125), "sk-secret-value"} {
+		if got := safeRequestID(requestID); got != "" {
+			t.Errorf("safeRequestID(%q) = %q, want empty", requestID, got)
+		}
+	}
+}
+
 func TestNewClient_EdgeCases(t *testing.T) {
 	t.Run("EmptyBaseURL_UsesDefault", func(t *testing.T) {
 		client := NewClient("", "test-token")

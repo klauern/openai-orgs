@@ -1,769 +1,389 @@
 package cmd
 
 import (
-	"fmt"
+	"encoding/json"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	openaiorgs "github.com/klauern/openai-orgs"
+	"github.com/jarcoal/httpmock"
 )
 
-// Mock client interface for testing
-type mockCertificateClient interface {
-	ListOrganizationCertificates(limit int, after, order string) (*openaiorgs.ListResponse[openaiorgs.Certificate], error)
-	UploadCertificate(content, name string) (*openaiorgs.Certificate, error)
-	GetCertificate(id string, includeContent bool) (*openaiorgs.Certificate, error)
-	ModifyCertificate(id, name string) (*openaiorgs.Certificate, error)
-	DeleteCertificate(id string) (*openaiorgs.CertificateDeletedResponse, error)
-	ActivateOrganizationCertificates(certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error)
-	DeactivateOrganizationCertificates(certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error)
-	ListProjectCertificates(projectID string, limit int, after, order string) (*openaiorgs.ListResponse[openaiorgs.Certificate], error)
-	ActivateProjectCertificates(projectID string, certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error)
-	DeactivateProjectCertificates(projectID string, certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error)
-}
+const certificateResponse = `{"object":"certificate","id":"cert_123","name":"Example","created_at":123,"certificate_details":{"valid_at":100,"expires_at":200}}`
 
-// Mock implementation
-type mockCertificateClientImpl struct {
-	ListOrganizationCertificatesFunc       func(limit int, after, order string) (*openaiorgs.ListResponse[openaiorgs.Certificate], error)
-	UploadCertificateFunc                  func(content, name string) (*openaiorgs.Certificate, error)
-	GetCertificateFunc                     func(id string, includeContent bool) (*openaiorgs.Certificate, error)
-	ModifyCertificateFunc                  func(id, name string) (*openaiorgs.Certificate, error)
-	DeleteCertificateFunc                  func(id string) (*openaiorgs.CertificateDeletedResponse, error)
-	ActivateOrganizationCertificatesFunc   func(certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error)
-	DeactivateOrganizationCertificatesFunc func(certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error)
-	ListProjectCertificatesFunc            func(projectID string, limit int, after, order string) (*openaiorgs.ListResponse[openaiorgs.Certificate], error)
-	ActivateProjectCertificatesFunc        func(projectID string, certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error)
-	DeactivateProjectCertificatesFunc      func(projectID string, certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error)
-}
-
-func (m *mockCertificateClientImpl) ListOrganizationCertificates(limit int, after, order string) (*openaiorgs.ListResponse[openaiorgs.Certificate], error) {
-	if m.ListOrganizationCertificatesFunc != nil {
-		return m.ListOrganizationCertificatesFunc(limit, after, order)
-	}
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (m *mockCertificateClientImpl) UploadCertificate(content, name string) (*openaiorgs.Certificate, error) {
-	if m.UploadCertificateFunc != nil {
-		return m.UploadCertificateFunc(content, name)
-	}
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (m *mockCertificateClientImpl) GetCertificate(id string, includeContent bool) (*openaiorgs.Certificate, error) {
-	if m.GetCertificateFunc != nil {
-		return m.GetCertificateFunc(id, includeContent)
-	}
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (m *mockCertificateClientImpl) ModifyCertificate(id, name string) (*openaiorgs.Certificate, error) {
-	if m.ModifyCertificateFunc != nil {
-		return m.ModifyCertificateFunc(id, name)
-	}
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (m *mockCertificateClientImpl) DeleteCertificate(id string) (*openaiorgs.CertificateDeletedResponse, error) {
-	if m.DeleteCertificateFunc != nil {
-		return m.DeleteCertificateFunc(id)
-	}
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (m *mockCertificateClientImpl) ActivateOrganizationCertificates(certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error) {
-	if m.ActivateOrganizationCertificatesFunc != nil {
-		return m.ActivateOrganizationCertificatesFunc(certificateIDs)
-	}
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (m *mockCertificateClientImpl) DeactivateOrganizationCertificates(certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error) {
-	if m.DeactivateOrganizationCertificatesFunc != nil {
-		return m.DeactivateOrganizationCertificatesFunc(certificateIDs)
-	}
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (m *mockCertificateClientImpl) ListProjectCertificates(projectID string, limit int, after, order string) (*openaiorgs.ListResponse[openaiorgs.Certificate], error) {
-	if m.ListProjectCertificatesFunc != nil {
-		return m.ListProjectCertificatesFunc(projectID, limit, after, order)
-	}
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (m *mockCertificateClientImpl) ActivateProjectCertificates(projectID string, certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error) {
-	if m.ActivateProjectCertificatesFunc != nil {
-		return m.ActivateProjectCertificatesFunc(projectID, certificateIDs)
-	}
-	return nil, fmt.Errorf("not implemented")
-}
-
-func (m *mockCertificateClientImpl) DeactivateProjectCertificates(projectID string, certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error) {
-	if m.DeactivateProjectCertificatesFunc != nil {
-		return m.DeactivateProjectCertificatesFunc(projectID, certificateIDs)
-	}
-	return nil, fmt.Errorf("not implemented")
-}
-
-// createMockCertificate creates a test certificate
-func createMockCertificate(id, name string, active *bool) openaiorgs.Certificate {
-	now := time.Now()
-	return openaiorgs.Certificate{
-		Object:    "certificate",
-		ID:        id,
-		Name:      name,
-		Active:    active,
-		CreatedAt: openaiorgs.UnixSeconds(now),
-		CertificateDetails: openaiorgs.CertificateDetails{
-			ValidAt:   openaiorgs.UnixSeconds(now),
-			ExpiresAt: openaiorgs.UnixSeconds(now.Add(365 * 24 * time.Hour)),
-		},
-	}
-}
-
-// Testable handlers - extracted business logic
-
-func listOrgCertificatesHandler(client mockCertificateClient, limit int, after, order string) error {
-	certificates, err := client.ListOrganizationCertificates(limit, after, order)
-	if err != nil {
-		return wrapError("list organization certificates", err)
-	}
-
-	data := TableData{
-		Headers: []string{"ID", "Name", "Active", "Valid At", "Expires At"},
-		Rows:    make([][]string, len(certificates.Data)),
-	}
-
-	for i, cert := range certificates.Data {
-		active := "N/A"
-		if cert.Active != nil {
-			if *cert.Active {
-				active = "Yes"
-			} else {
-				active = "No"
+func TestUploadCertificateCommandUsesCertificateField(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{name: "inline", args: []string{"certificates", "org", "upload", "--name", "Example", "--content", "PEM inline"}},
+		{name: "file", args: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			content := "PEM inline"
+			if tc.name == "file" {
+				file := filepath.Join(t.TempDir(), "cert.pem")
+				if err := os.WriteFile(file, []byte("PEM from file"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				content = "PEM from file"
+				tc.args = []string{"certificates", "org", "upload", "--name", "Example", "--content-file", file}
 			}
+			httpmock.RegisterResponder("POST", testBaseURL+"/organization/certificates", func(req *http.Request) (*http.Response, error) {
+				var body map[string]string
+				if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+					t.Errorf("decode request: %v", err)
+				}
+				if body["certificate"] != content || body["name"] != "Example" {
+					t.Errorf("request body = %#v", body)
+				}
+				if _, exists := body["content"]; exists {
+					t.Error("request used obsolete content field")
+				}
+				return httpmock.NewStringResponse(200, certificateResponse), nil
+			})
+			output := captureOutput(func() {
+				if err := h.runCmd(CertificatesCommand(), tc.args); err != nil {
+					t.Errorf("run command: %v", err)
+				}
+			})
+			if !strings.Contains(output, "ID: cert_123") {
+				t.Errorf("output did not show returned certificate: %s", output)
+			}
+			h.assertRequest("POST", "/organization/certificates", 1)
+		})
+	}
+}
+
+func TestUploadCertificateRejectsMissingOrMultipleInputs(t *testing.T) {
+	for _, args := range [][]string{
+		{"certificates", "org", "upload", "--name", "Example"},
+		{"certificates", "org", "upload", "--name", "Example", "--content", "inline", "--content-file", "file.pem"},
+	} {
+		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			err := h.runCmd(CertificatesCommand(), args)
+			if err == nil || !strings.Contains(err.Error(), "content") {
+				t.Fatalf("expected content validation error, got %v", err)
+			}
+			h.assertRequest("POST", "/organization/certificates", 0)
+		})
+	}
+}
+
+func activationResponse(ids []string, active bool, object string) string {
+	data := make([]map[string]any, 0, len(ids))
+	for _, id := range ids {
+		data = append(data, map[string]any{"object": "organization.certificate", "id": id, "active": active})
+	}
+	encoded, _ := json.Marshal(map[string]any{"object": object, "data": data})
+	return string(encoded)
+}
+
+func TestCertificateActivationCommandsCheckReturnedIDsAndState(t *testing.T) {
+	cases := []struct {
+		name, route, responseObject, output string
+		args                                []string
+		active                              bool
+	}{
+		{"org activate", "/organization/certificates/activate", "organization.certificate.activation", "Successfully activated", []string{"certificates", "org", "activate", "--certificate-ids", "cert_123,cert_456"}, true},
+		{"org deactivate", "/organization/certificates/deactivate", "organization.certificate.deactivation", "Successfully deactivated", []string{"certificates", "org", "deactivate", "--certificate-ids", "cert_123,cert_456"}, false},
+		{"project activate", "/organization/projects/proj_1/certificates/activate", "organization.project.certificate.activation", "Successfully activated", []string{"certificates", "project", "activate", "--project-id", "proj_1", "--certificate-ids", "cert_123,cert_456"}, true},
+		{"project deactivate", "/organization/projects/proj_1/certificates/deactivate", "organization.project.certificate.deactivation", "Successfully deactivated", []string{"certificates", "project", "deactivate", "--project-id", "proj_1", "--certificate-ids", "cert_123,cert_456"}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			httpmock.RegisterResponder("POST", testBaseURL+tc.route, httpmock.NewStringResponder(200, activationResponse([]string{"cert_123", "cert_456"}, tc.active, tc.responseObject)))
+			output := captureOutput(func() {
+				if err := h.runCmd(CertificatesCommand(), tc.args); err != nil {
+					t.Errorf("run command: %v", err)
+				}
+			})
+			if !strings.Contains(output, tc.output) {
+				t.Errorf("unexpected output: %s", output)
+			}
+			h.assertRequest("POST", tc.route, 1)
+		})
+	}
+}
+
+func TestCertificateCommandSplitsAndTrimsCommaSeparatedIDs(t *testing.T) {
+	h := newCmdTestHelper(t)
+	defer h.cleanup()
+	endpoint := "/organization/certificates/activate"
+	httpmock.RegisterResponder("POST", testBaseURL+endpoint, func(req *http.Request) (*http.Response, error) {
+		var body struct {
+			IDs []string `json:"certificate_ids"`
 		}
-		data.Rows[i] = []string{
-			cert.ID,
-			cert.Name,
-			active,
-			cert.CertificateDetails.ValidAt.String(),
-			cert.CertificateDetails.ExpiresAt.String(),
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if got, want := strings.Join(body.IDs, ","), "cert_123,cert_456"; got != want {
+			t.Errorf("certificate_ids = %v, want %v", body.IDs, want)
+		}
+		return httpmock.NewStringResponse(200, activationResponse([]string{"cert_123", "cert_456"}, true, "organization.certificate.activation")), nil
+	})
+	if err := h.runCmd(CertificatesCommand(), []string{"certificates", "org", "activate", "--certificate-ids", " cert_123, cert_456 ,, "}); err != nil {
+		t.Fatalf("run command: %v", err)
+	}
+	h.assertRequest("POST", endpoint, 1)
+}
+
+func TestCertificateActivationRejectsMissingIDsBeforeRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"org activate", []string{"certificates", "org", "activate"}},
+		{"org deactivate", []string{"certificates", "org", "deactivate"}},
+		{"project activate", []string{"certificates", "project", "activate", "--project-id", "proj_1"}},
+		{"project deactivate", []string{"certificates", "project", "deactivate", "--project-id", "proj_1"}},
+	} {
+		for _, ids := range []string{"", ", ,"} {
+			t.Run(tc.name+"/"+ids, func(t *testing.T) {
+				h := newCmdTestHelper(t)
+				defer h.cleanup()
+				args := append(append([]string(nil), tc.args...), "--certificate-ids", ids)
+				err := h.runCmd(CertificatesCommand(), args)
+				if err == nil || !strings.Contains(err.Error(), "at least one certificate ID") {
+					t.Fatalf("expected missing ID error, got %v", err)
+				}
+				if len(httpmock.GetCallCountInfo()) != 0 {
+					t.Fatalf("unexpected HTTP request: %v", httpmock.GetCallCountInfo())
+				}
+			})
 		}
 	}
-
-	printTableData(data)
-	return nil
 }
 
-func uploadCertificateHandler(client mockCertificateClient, content, name string) error {
-	certificate, err := client.UploadCertificate(content, name)
-	if err != nil {
-		return wrapError("upload certificate", err)
-	}
-
-	fmt.Printf("Certificate uploaded:\n")
-	fmt.Printf("ID: %s\nName: %s\nValid At: %s\nExpires At: %s\n",
-		certificate.ID,
-		certificate.Name,
-		certificate.CertificateDetails.ValidAt.String(),
-		certificate.CertificateDetails.ExpiresAt.String())
-	return nil
-}
-
-func getCertificateHandler(client mockCertificateClient, id string, includeContent bool) error {
-	certificate, err := client.GetCertificate(id, includeContent)
-	if err != nil {
-		return wrapError("get certificate", err)
-	}
-
-	fmt.Printf("Certificate details:\n")
-	fmt.Printf("ID: %s\nName: %s\nValid At: %s\nExpires At: %s\n",
-		certificate.ID,
-		certificate.Name,
-		certificate.CertificateDetails.ValidAt.String(),
-		certificate.CertificateDetails.ExpiresAt.String())
-	if certificate.CertificateDetails.Content != nil {
-		fmt.Printf("Content:\n%s\n", *certificate.CertificateDetails.Content)
-	}
-	return nil
-}
-
-func activateOrgCertificatesHandler(client mockCertificateClient, certificateIDs []string) error {
-	if len(certificateIDs) == 0 {
-		return fmt.Errorf("at least one certificate ID must be provided")
-	}
-
-	allIDs := splitCommaSeparatedIDs(certificateIDs)
-
-	response, err := client.ActivateOrganizationCertificates(allIDs)
-	if err != nil {
-		return wrapError("activate certificates", err)
-	}
-
-	if response.Success {
-		fmt.Printf("Successfully activated %d certificates\n", len(allIDs))
-	} else {
-		fmt.Printf("Failed to activate certificates\n")
-	}
-	return nil
-}
-
-// Test cases
-
-func TestListOrgCertificatesHandler(t *testing.T) {
-	tests := []struct {
-		name    string
-		limit   int
-		after   string
-		order   string
-		mockFn  func(*mockCertificateClientImpl)
-		wantErr bool
+func TestCertificateActivationRejectsMismatchedIDsForAllPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name, route string
+		args        []string
+		active      bool
 	}{
-		{
-			name:  "successful list",
-			limit: 10,
-			after: "",
-			order: "desc",
-			mockFn: func(m *mockCertificateClientImpl) {
-				activeTrue := true
-				cert := createMockCertificate("cert_123", "Test Certificate", &activeTrue)
-				m.ListOrganizationCertificatesFunc = func(limit int, after, order string) (*openaiorgs.ListResponse[openaiorgs.Certificate], error) {
-					if limit != 10 || after != "" || order != "desc" {
-						t.Errorf("unexpected params: limit=%d, after=%s, order=%s", limit, after, order)
-					}
-					return &openaiorgs.ListResponse[openaiorgs.Certificate]{
-						Object:  "list",
-						Data:    []openaiorgs.Certificate{cert},
-						FirstID: "cert_123",
-						LastID:  "cert_123",
-						HasMore: false,
-					}, nil
-				}
-			},
-		},
-		{
-			name:  "error from client",
-			limit: 10,
-			after: "",
-			order: "desc",
-			mockFn: func(m *mockCertificateClientImpl) {
-				m.ListOrganizationCertificatesFunc = func(limit int, after, order string) (*openaiorgs.ListResponse[openaiorgs.Certificate], error) {
-					return nil, fmt.Errorf("API error")
-				}
-			},
-			wantErr: true,
-		},
+		{"org activate", "/organization/certificates/activate", []string{"certificates", "org", "activate", "--certificate-ids", "cert_123"}, true},
+		{"org deactivate", "/organization/certificates/deactivate", []string{"certificates", "org", "deactivate", "--certificate-ids", "cert_123"}, false},
+		{"project activate", "/organization/projects/proj_1/certificates/activate", []string{"certificates", "project", "activate", "--project-id", "proj_1", "--certificate-ids", "cert_123"}, true},
+		{"project deactivate", "/organization/projects/proj_1/certificates/deactivate", []string{"certificates", "project", "deactivate", "--project-id", "proj_1", "--certificate-ids", "cert_123"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			h.mockResponse("POST", tc.route, 200, map[string]any{"data": []map[string]any{{"id": "other", "active": tc.active}}})
+			err := h.runCmd(CertificatesCommand(), tc.args)
+			if err == nil || !strings.Contains(err.Error(), "did not confirm certificate cert_123") {
+				t.Fatalf("expected a mismatched certificate ID error, got %v", err)
+			}
+			h.assertRequest("POST", tc.route, 1)
+		})
 	}
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mock := &mockCertificateClientImpl{}
-			tt.mockFn(mock)
+func TestCertificateActivationDoesNotReportFalseSuccess(t *testing.T) {
+	for _, response := range []string{
+		`{"object":"organization.certificate.activation","data":[]}`,
+		`{"object":"organization.certificate.activation","data":[{"id":"wrong","active":true}]}`,
+		`{"object":"organization.certificate.activation","data":[{"id":"cert_123","active":false}]}`,
+		`{"object":"organization.certificate.activation","data":[{"id":"cert_123"}]}`,
+	} {
+		t.Run(response, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			endpoint := "/organization/certificates/activate"
+			httpmock.RegisterResponder("POST", testBaseURL+endpoint, httpmock.NewStringResponder(200, response))
+			var output string
+			var runErr error
+			output = captureOutput(func() {
+				runErr = h.runCmd(CertificatesCommand(), []string{"certificates", "org", "activate", "--certificate-ids", "cert_123"})
+			})
+			if runErr == nil || strings.Contains(output, "Successfully activated") {
+				t.Fatalf("expected failure without success output, err=%v output=%q", runErr, output)
+			}
+		})
+	}
+}
 
+func TestDeleteCertificateChecksReturnedID(t *testing.T) {
+	for _, response := range []string{`{"object":"certificate.deleted","id":"cert_123"}`, `{"object":"certificate.deleted","id":"other"}`} {
+		t.Run(response, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			endpoint := "/organization/certificates/cert_123"
+			httpmock.RegisterResponder("DELETE", testBaseURL+endpoint, httpmock.NewStringResponder(200, response))
+			var runErr error
 			output := captureOutput(func() {
-				err := listOrgCertificatesHandler(mock, tt.limit, tt.after, tt.order)
-				if (err != nil) != tt.wantErr {
-					t.Errorf("listOrgCertificatesHandler() error = %v, wantErr %v", err, tt.wantErr)
+				runErr = h.runCmd(CertificatesCommand(), []string{"certificates", "org", "delete", "--id", "cert_123"})
+			})
+			if strings.Contains(response, `"id":"other"`) {
+				if runErr == nil || strings.Contains(output, "deleted successfully") {
+					t.Fatalf("mismatched ID reported success: err=%v output=%q", runErr, output)
+				}
+			} else if runErr != nil || !strings.Contains(output, "Certificate cert_123 deleted successfully") {
+				t.Fatalf("expected confirmed deletion: err=%v output=%q", runErr, output)
+			}
+		})
+	}
+}
+
+func TestListOrganizationAndProjectCertificatesCommands(t *testing.T) {
+	for _, tc := range []struct {
+		name, endpoint string
+		args           []string
+	}{
+		{name: "organization", endpoint: "/organization/certificates", args: []string{"certificates", "org", "list", "--limit", "7", "--after", "cert_prev", "--order", "asc"}},
+		{name: "project", endpoint: "/organization/projects/proj_1/certificates", args: []string{"certificates", "project", "list", "--project-id", "proj_1", "--limit", "7", "--after", "cert_prev", "--order", "asc"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			httpmock.RegisterResponder("GET", testBaseURL+tc.endpoint, func(req *http.Request) (*http.Response, error) {
+				query := req.URL.Query()
+				if query.Get("limit") != "7" || query.Get("after") != "cert_prev" || query.Get("order") != "asc" {
+					t.Errorf("query = %v", query)
+				}
+				return httpmock.NewStringResponse(200, `{"object":"list","data":[{"id":"cert_true","name":"Enabled","active":true,"certificate_details":{"valid_at":100,"expires_at":200}},{"id":"cert_false","name":"Disabled","active":false,"certificate_details":{"valid_at":100,"expires_at":200}},{"id":"cert_unknown","name":"Unknown","certificate_details":{"valid_at":100,"expires_at":200}}]}`), nil
+			})
+			output := captureOutput(func() {
+				if err := h.runCmd(CertificatesCommand(), tc.args); err != nil {
+					t.Errorf("run command: %v", err)
 				}
 			})
-
-			if !tt.wantErr && !strings.Contains(output, "ID | Name | Active | Valid At | Expires At") {
-				t.Errorf("Expected table headers in output, got: %s", output)
+			for _, expected := range []string{"cert_true", "Enabled", "Yes", "cert_false", "Disabled", "No", "cert_unknown", "Unknown", "N/A"} {
+				if !strings.Contains(output, expected) {
+					t.Errorf("list output missing %q: %q", expected, output)
+				}
 			}
+			h.assertRequest("GET", tc.endpoint, 1)
 		})
 	}
 }
 
-func TestUploadCertificateHandler(t *testing.T) {
-	tests := []struct {
-		name     string
-		content  string
-		certName string
-		mockFn   func(*mockCertificateClientImpl)
-		wantErr  bool
-	}{
-		{
-			name:     "successful upload",
-			content:  "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----",
-			certName: "Test Certificate",
-			mockFn: func(m *mockCertificateClientImpl) {
-				m.UploadCertificateFunc = func(content, name string) (*openaiorgs.Certificate, error) {
-					if content != "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----" {
-						t.Errorf("unexpected content: %s", content)
-					}
-					if name != "Test Certificate" {
-						t.Errorf("unexpected name: %s", name)
-					}
-					cert := createMockCertificate("cert_123", "Test Certificate", nil)
-					return &cert, nil
-				}
-			},
-		},
-		{
-			name:     "error from client",
-			content:  "invalid cert",
-			certName: "Test Certificate",
-			mockFn: func(m *mockCertificateClientImpl) {
-				m.UploadCertificateFunc = func(content, name string) (*openaiorgs.Certificate, error) {
-					return nil, fmt.Errorf("upload failed")
-				}
-			},
-			wantErr: true,
-		},
+func TestGetCertificateWithContentCommand(t *testing.T) {
+	h := newCmdTestHelper(t)
+	defer h.cleanup()
+	endpoint := "/organization/certificates/cert_123"
+	httpmock.RegisterResponder("GET", testBaseURL+endpoint, func(req *http.Request) (*http.Response, error) {
+		if req.URL.Query().Get("include") != "content" {
+			t.Errorf("query = %v", req.URL.Query())
+		}
+		return httpmock.NewStringResponse(200, `{"id":"cert_123","name":"Example","certificate_details":{"valid_at":100,"expires_at":200,"content":"PEM included"}}`), nil
+	})
+	output := captureOutput(func() {
+		if err := h.runCmd(CertificatesCommand(), []string{"certificates", "org", "get", "--id", "cert_123", "--include-content"}); err != nil {
+			t.Errorf("run command: %v", err)
+		}
+	})
+	if !strings.Contains(output, "PEM included") {
+		t.Errorf("content missing from output: %q", output)
 	}
+	h.assertRequest("GET", endpoint, 1)
+}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mock := &mockCertificateClientImpl{}
-			tt.mockFn(mock)
+func TestModifyCertificateCommand(t *testing.T) {
+	h := newCmdTestHelper(t)
+	defer h.cleanup()
+	endpoint := "/organization/certificates/cert_123"
+	httpmock.RegisterResponder("POST", testBaseURL+endpoint, func(req *http.Request) (*http.Response, error) {
+		var body map[string]string
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		if body["name"] != "Renamed" {
+			t.Errorf("request body = %#v", body)
+		}
+		return httpmock.NewStringResponse(200, `{"id":"cert_123","name":"Renamed","certificate_details":{"valid_at":100,"expires_at":200}}`), nil
+	})
+	output := captureOutput(func() {
+		if err := h.runCmd(CertificatesCommand(), []string{"certificates", "org", "modify", "--id", "cert_123", "--name", "Renamed"}); err != nil {
+			t.Errorf("run command: %v", err)
+		}
+	})
+	if !strings.Contains(output, "Renamed") {
+		t.Errorf("modify output = %q", output)
+	}
+	h.assertRequest("POST", endpoint, 1)
+}
 
-			output := captureOutput(func() {
-				err := uploadCertificateHandler(mock, tt.content, tt.certName)
-				if (err != nil) != tt.wantErr {
-					t.Errorf("uploadCertificateHandler() error = %v, wantErr %v", err, tt.wantErr)
-				}
-			})
-
-			if !tt.wantErr && !strings.Contains(output, "Certificate uploaded:") {
-				t.Errorf("Expected upload success message in output, got: %s", output)
+func TestCertificateCommandsReturnAPIAndInputErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, endpoint, want string
+		args                         []string
+	}{
+		{"org list API error", "GET", "/organization/certificates", "list organization certificates", []string{"certificates", "org", "list"}},
+		{"project list API error", "GET", "/organization/projects/proj_1/certificates", "list project certificates", []string{"certificates", "project", "list", "--project-id", "proj_1"}},
+		{"upload API error", "POST", "/organization/certificates", "upload certificate", []string{"certificates", "org", "upload", "--name", "Example", "--content", "PEM"}},
+		{"get API error", "GET", "/organization/certificates/cert_123", "get certificate", []string{"certificates", "org", "get", "--id", "cert_123"}},
+		{"modify API error", "POST", "/organization/certificates/cert_123", "modify certificate", []string{"certificates", "org", "modify", "--id", "cert_123", "--name", "New"}},
+		{"org activate API error", "POST", "/organization/certificates/activate", "activate certificates", []string{"certificates", "org", "activate", "--certificate-ids", "cert_123"}},
+		{"org deactivate API error", "POST", "/organization/certificates/deactivate", "deactivate certificates", []string{"certificates", "org", "deactivate", "--certificate-ids", "cert_123"}},
+		{"project activate API error", "POST", "/organization/projects/proj_1/certificates/activate", "activate project certificates", []string{"certificates", "project", "activate", "--project-id", "proj_1", "--certificate-ids", "cert_123"}},
+		{"project deactivate API error", "POST", "/organization/projects/proj_1/certificates/deactivate", "deactivate project certificates", []string{"certificates", "project", "deactivate", "--project-id", "proj_1", "--certificate-ids", "cert_123"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			h.mockResponse(tc.method, tc.endpoint, 400, map[string]string{"error": "synthetic failure"})
+			err := h.runCmd(CertificatesCommand(), tc.args)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want context %q", err, tc.want)
 			}
+			h.assertRequest(tc.method, tc.endpoint, 1)
 		})
 	}
+
+	t.Run("unreadable content file", func(t *testing.T) {
+		h := newCmdTestHelper(t)
+		defer h.cleanup()
+		err := h.runCmd(CertificatesCommand(), []string{"certificates", "org", "upload", "--name", "Example", "--content-file", filepath.Join(t.TempDir(), "missing.pem")})
+		if err == nil || !strings.Contains(err.Error(), "failed to read certificate file") {
+			t.Fatalf("error = %v, want file read failure", err)
+		}
+		h.assertRequest("POST", "/organization/certificates", 0)
+	})
 }
 
-func TestGetCertificateHandler(t *testing.T) {
-	tests := []struct {
-		name           string
-		id             string
-		includeContent bool
-		mockFn         func(*mockCertificateClientImpl)
-		wantErr        bool
-	}{
-		{
-			name:           "successful get without content",
-			id:             "cert_123",
-			includeContent: false,
-			mockFn: func(m *mockCertificateClientImpl) {
-				m.GetCertificateFunc = func(id string, includeContent bool) (*openaiorgs.Certificate, error) {
-					if id != "cert_123" {
-						t.Errorf("unexpected id: %s", id)
-					}
-					if includeContent != false {
-						t.Errorf("unexpected includeContent: %v", includeContent)
-					}
-					cert := createMockCertificate("cert_123", "Test Certificate", nil)
-					return &cert, nil
-				}
-			},
-		},
-		{
-			name:           "successful get with content",
-			id:             "cert_123",
-			includeContent: true,
-			mockFn: func(m *mockCertificateClientImpl) {
-				m.GetCertificateFunc = func(id string, includeContent bool) (*openaiorgs.Certificate, error) {
-					cert := createMockCertificate("cert_123", "Test Certificate", nil)
-					content := "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----"
-					cert.CertificateDetails.Content = &content
-					return &cert, nil
-				}
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mock := &mockCertificateClientImpl{}
-			tt.mockFn(mock)
-
-			output := captureOutput(func() {
-				err := getCertificateHandler(mock, tt.id, tt.includeContent)
-				if (err != nil) != tt.wantErr {
-					t.Errorf("getCertificateHandler() error = %v, wantErr %v", err, tt.wantErr)
-				}
-			})
-
-			if !tt.wantErr && !strings.Contains(output, "Certificate details:") {
-				t.Errorf("Expected certificate details in output, got: %s", output)
-			}
-			if tt.includeContent && !strings.Contains(output, "Content:") {
-				t.Errorf("Expected certificate content in output, got: %s", output)
-			}
-		})
-	}
-}
-
-func TestActivateOrgCertificatesHandler(t *testing.T) {
-	tests := []struct {
-		name           string
-		certificateIDs []string
-		mockFn         func(*mockCertificateClientImpl)
-		wantErr        bool
-	}{
-		{
-			name:           "successful activation",
-			certificateIDs: []string{"cert_123", "cert_456"},
-			mockFn: func(m *mockCertificateClientImpl) {
-				m.ActivateOrganizationCertificatesFunc = func(certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error) {
-					if len(certificateIDs) != 2 || certificateIDs[0] != "cert_123" || certificateIDs[1] != "cert_456" {
-						t.Errorf("unexpected certificateIDs: %v", certificateIDs)
-					}
-					return &openaiorgs.CertificateActivationResponse{
-						Object:  "certificate.activation",
-						Success: true,
-					}, nil
-				}
-			},
-		},
-		{
-			name:           "empty certificate IDs",
-			certificateIDs: []string{},
-			mockFn:         func(m *mockCertificateClientImpl) {},
-			wantErr:        true,
-		},
-		{
-			name:           "comma-separated IDs",
-			certificateIDs: []string{"cert_123,cert_456"},
-			mockFn: func(m *mockCertificateClientImpl) {
-				m.ActivateOrganizationCertificatesFunc = func(certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error) {
-					if len(certificateIDs) != 2 || certificateIDs[0] != "cert_123" || certificateIDs[1] != "cert_456" {
-						t.Errorf("unexpected certificateIDs after splitting: %v", certificateIDs)
-					}
-					return &openaiorgs.CertificateActivationResponse{
-						Object:  "certificate.activation",
-						Success: true,
-					}, nil
-				}
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mock := &mockCertificateClientImpl{}
-			tt.mockFn(mock)
-
-			output := captureOutput(func() {
-				err := activateOrgCertificatesHandler(mock, tt.certificateIDs)
-				if (err != nil) != tt.wantErr {
-					t.Errorf("activateOrgCertificatesHandler() error = %v, wantErr %v", err, tt.wantErr)
-				}
-			})
-
-			if !tt.wantErr && !strings.Contains(output, "Successfully activated") {
-				t.Errorf("Expected success message in output, got: %s", output)
-			}
-		})
-	}
-}
-
-// Test the helper function
-func TestSplitCommaSeparatedIDs(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    []string
-		expected []string
-	}{
-		{
-			name:     "single ID",
-			input:    []string{"cert_123"},
-			expected: []string{"cert_123"},
-		},
-		{
-			name:     "multiple separate IDs",
-			input:    []string{"cert_123", "cert_456"},
-			expected: []string{"cert_123", "cert_456"},
-		},
-		{
-			name:     "comma-separated in single string",
-			input:    []string{"cert_123,cert_456,cert_789"},
-			expected: []string{"cert_123", "cert_456", "cert_789"},
-		},
-		{
-			name:     "mixed separate and comma-separated",
-			input:    []string{"cert_123", "cert_456,cert_789", "cert_000"},
-			expected: []string{"cert_123", "cert_456", "cert_789", "cert_000"},
-		},
-		{
-			name:     "empty input",
-			input:    []string{},
-			expected: []string{},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := splitCommaSeparatedIDs(tt.input)
-			if len(result) != len(tt.expected) {
-				t.Errorf("splitCommaSeparatedIDs() length = %d, expected %d", len(result), len(tt.expected))
-				return
-			}
-			for i, v := range result {
-				if v != tt.expected[i] {
-					t.Errorf("splitCommaSeparatedIDs()[%d] = %s, expected %s", i, v, tt.expected[i])
-				}
-			}
-		})
-	}
-}
-
-// Integration-style test with mock CLI command
-func TestUploadCertificateFromFile(t *testing.T) {
-	// Create temporary file with certificate content
-	content := "-----BEGIN CERTIFICATE-----\ntest content\n-----END CERTIFICATE-----"
-	tmpfile, err := os.CreateTemp("", "test-cert-*.pem")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = os.Remove(tmpfile.Name()) }()
-
-	if _, err := tmpfile.Write([]byte(content)); err != nil {
-		t.Fatal(err)
-	}
-	if err := tmpfile.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	// Test the file reading logic from uploadCertificate function
-	data, err := os.ReadFile(tmpfile.Name())
-	if err != nil {
-		t.Errorf("Failed to read test file: %v", err)
-	}
-	if string(data) != content {
-		t.Errorf("File content mismatch: got %s, expected %s", string(data), content)
-	}
-}
-
-// Additional helper functions for testing business logic - these mirror the original CLI action handlers
-
-// Additional comprehensive tests for remaining handlers
-
-func TestDeactivateOrgCertificatesHandler(t *testing.T) {
-	tests := []struct {
-		name           string
-		certificateIDs []string
-		mockFn         func(*mockCertificateClientImpl)
-		wantErr        bool
-	}{
-		{
-			name:           "successful deactivation",
-			certificateIDs: []string{"cert_123", "cert_456"},
-			mockFn: func(m *mockCertificateClientImpl) {
-				m.DeactivateOrganizationCertificatesFunc = func(certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error) {
-					return &openaiorgs.CertificateActivationResponse{
-						Object:  "certificate.activation",
-						Success: true,
-					}, nil
-				}
-			},
-		},
-		{
-			name:           "empty certificate IDs",
-			certificateIDs: []string{},
-			mockFn:         func(m *mockCertificateClientImpl) {},
-			wantErr:        true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mock := &mockCertificateClientImpl{}
-			tt.mockFn(mock)
-
-			output := captureOutput(func() {
-				err := func() error {
-					if len(tt.certificateIDs) == 0 {
-						return fmt.Errorf("at least one certificate ID must be provided")
-					}
-					allIDs := splitCommaSeparatedIDs(tt.certificateIDs)
-					response, err := mock.DeactivateOrganizationCertificates(allIDs)
-					if err != nil {
-						return wrapError("deactivate certificates", err)
-					}
-					if response.Success {
-						fmt.Printf("Successfully deactivated %d certificates\n", len(allIDs))
-					} else {
-						fmt.Printf("Failed to deactivate certificates\n")
-					}
-					return nil
-				}()
-				if (err != nil) != tt.wantErr {
-					t.Errorf("deactivateOrgCertificatesHandler() error = %v, wantErr %v", err, tt.wantErr)
-				}
-			})
-
-			if !tt.wantErr && !strings.Contains(output, "Successfully deactivated") {
-				t.Errorf("Expected success message in output, got: %s", output)
-			}
-		})
-	}
-}
-
-func TestActivateProjectCertificatesHandler(t *testing.T) {
-	tests := []struct {
-		name           string
-		projectID      string
-		certificateIDs []string
-		mockFn         func(*mockCertificateClientImpl)
-		wantErr        bool
-	}{
-		{
-			name:           "successful project activation",
-			projectID:      "proj_123",
-			certificateIDs: []string{"cert_123", "cert_456"},
-			mockFn: func(m *mockCertificateClientImpl) {
-				m.ActivateProjectCertificatesFunc = func(projectID string, certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error) {
-					if projectID != "proj_123" {
-						t.Errorf("unexpected projectID: %s", projectID)
-					}
-					return &openaiorgs.CertificateActivationResponse{
-						Object:  "certificate.activation",
-						Success: true,
-					}, nil
-				}
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mock := &mockCertificateClientImpl{}
-			tt.mockFn(mock)
-
-			output := captureOutput(func() {
-				err := func() error {
-					if len(tt.certificateIDs) == 0 {
-						return fmt.Errorf("at least one certificate ID must be provided")
-					}
-					allIDs := splitCommaSeparatedIDs(tt.certificateIDs)
-					response, err := mock.ActivateProjectCertificates(tt.projectID, allIDs)
-					if err != nil {
-						return wrapError("activate project certificates", err)
-					}
-					if response.Success {
-						fmt.Printf("Successfully activated %d certificates for project %s\n", len(allIDs), tt.projectID)
-					} else {
-						fmt.Printf("Failed to activate certificates for project %s\n", tt.projectID)
-					}
-					return nil
-				}()
-				if (err != nil) != tt.wantErr {
-					t.Errorf("activateProjectCertificatesHandler() error = %v, wantErr %v", err, tt.wantErr)
-				}
-			})
-
-			if !tt.wantErr && !strings.Contains(output, "Successfully activated") {
-				t.Errorf("Expected success message in output, got: %s", output)
-			}
-		})
-	}
-}
-
-func TestDeactivateProjectCertificatesHandler(t *testing.T) {
-	tests := []struct {
-		name           string
-		projectID      string
-		certificateIDs []string
-		mockFn         func(*mockCertificateClientImpl)
-		wantErr        bool
-	}{
-		{
-			name:           "successful project deactivation",
-			projectID:      "proj_123",
-			certificateIDs: []string{"cert_123", "cert_456"},
-			mockFn: func(m *mockCertificateClientImpl) {
-				m.DeactivateProjectCertificatesFunc = func(projectID string, certificateIDs []string) (*openaiorgs.CertificateActivationResponse, error) {
-					if projectID != "proj_123" {
-						t.Errorf("unexpected projectID: %s", projectID)
-					}
-					return &openaiorgs.CertificateActivationResponse{
-						Object:  "certificate.activation",
-						Success: true,
-					}, nil
-				}
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mock := &mockCertificateClientImpl{}
-			tt.mockFn(mock)
-
-			output := captureOutput(func() {
-				err := func() error {
-					if len(tt.certificateIDs) == 0 {
-						return fmt.Errorf("at least one certificate ID must be provided")
-					}
-					allIDs := splitCommaSeparatedIDs(tt.certificateIDs)
-					response, err := mock.DeactivateProjectCertificates(tt.projectID, allIDs)
-					if err != nil {
-						return wrapError("deactivate project certificates", err)
-					}
-					if response.Success {
-						fmt.Printf("Successfully deactivated %d certificates for project %s\n", len(allIDs), tt.projectID)
-					} else {
-						fmt.Printf("Failed to deactivate certificates for project %s\n", tt.projectID)
-					}
-					return nil
-				}()
-				if (err != nil) != tt.wantErr {
-					t.Errorf("deactivateProjectCertificatesHandler() error = %v, wantErr %v", err, tt.wantErr)
-				}
-			})
-
-			if !tt.wantErr && !strings.Contains(output, "Successfully deactivated") {
-				t.Errorf("Expected success message in output, got: %s", output)
-			}
-		})
-	}
-}
-
-// Test error scenarios and edge cases
-func TestUploadCertificateValidation(t *testing.T) {
-	tests := []struct {
-		name        string
-		content     string
-		contentFile string
-		wantErr     bool
-		errorMsg    string
-	}{
-		{
-			name:        "both content and file provided",
-			content:     "cert content",
-			contentFile: "file.pem",
-			wantErr:     true,
-			errorMsg:    "only one of --content or --content-file can be provided",
-		},
-		{
-			name:        "neither content nor file provided",
-			content:     "",
-			contentFile: "",
-			wantErr:     true,
-			errorMsg:    "either --content or --content-file must be provided",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Simulate the validation logic from uploadCertificate
+func TestDeleteCertificateRejectsUnconfirmedResponses(t *testing.T) {
+	for _, response := range []string{
+		`{}`, `{"object":"other","id":"cert_123","deleted":true}`,
+		`{"object":"certificate.deleted","id":"other","deleted":true}`,
+		`{"object":"certificate.deleted","id":"cert_123","deleted":false}`,
+	} {
+		t.Run(response, func(t *testing.T) {
+			h := newCmdTestHelper(t)
+			defer h.cleanup()
+			endpoint := "/organization/certificates/cert_123"
+			httpmock.RegisterResponder("DELETE", testBaseURL+endpoint, httpmock.NewStringResponder(200, response))
+			var output string
 			var err error
-			if tt.content == "" && tt.contentFile == "" {
-				err = fmt.Errorf("either --content or --content-file must be provided")
-			} else if tt.content != "" && tt.contentFile != "" {
-				err = fmt.Errorf("only one of --content or --content-file can be provided")
+			output = captureOutput(func() {
+				err = h.runCmd(CertificatesCommand(), []string{"certificates", "org", "delete", "--id", "cert_123"})
+			})
+			if err == nil || strings.Contains(output, "deleted successfully") {
+				t.Fatalf("unconfirmed delete reported success: err=%v output=%q", err, output)
 			}
-
-			if (err != nil) != tt.wantErr {
-				t.Errorf("uploadCertificate validation error = %v, wantErr %v", err, tt.wantErr)
-			}
-			if tt.wantErr && err != nil && !strings.Contains(err.Error(), tt.errorMsg) {
-				t.Errorf("Expected error message '%s', got '%s'", tt.errorMsg, err.Error())
-			}
+			h.assertRequest("DELETE", endpoint, 1)
 		})
+	}
+}
+
+func TestCertificateCommandAPIErrorIsReturned(t *testing.T) {
+	h := newCmdTestHelper(t)
+	defer h.cleanup()
+	endpoint := "/organization/certificates/activate"
+	httpmock.RegisterResponder("POST", testBaseURL+endpoint, httpmock.NewStringResponder(400, `{"error":"invalid certificate"}`))
+	var runErr error
+	output := captureOutput(func() {
+		runErr = h.runCmd(CertificatesCommand(), []string{"certificates", "org", "activate", "--certificate-ids", "cert_123"})
+	})
+	if runErr == nil || strings.Contains(output, "Successfully activated") {
+		t.Fatalf("API failure reported success: err=%v output=%q", runErr, output)
 	}
 }

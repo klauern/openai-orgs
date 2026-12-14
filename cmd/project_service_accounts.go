@@ -40,6 +40,7 @@ func createProjectServiceAccountCommand() *cli.Command {
 		Flags: []cli.Flag{
 			projectIDFlag,
 			nameFlag,
+			keyFileFlag(),
 		},
 		Action: createProjectServiceAccount,
 	}
@@ -101,6 +102,21 @@ func listProjectServiceAccounts(ctx context.Context, cmd *cli.Command) error {
 
 func createProjectServiceAccount(ctx context.Context, cmd *cli.Command) error {
 	client := newClient(ctx, cmd)
+	if cmd.String("key-file") == "" {
+		warnKeyFileOmitted("service-account API key")
+	}
+	keyFile, err := prepareOneTimeKeyFile(cmd.String("key-file"))
+	if err != nil {
+		return err
+	}
+	keepKeyFile := false
+	if keyFile != nil {
+		defer func() {
+			if !keepKeyFile {
+				cleanupOneTimeKeyFile(cmd.String("key-file"), keyFile)
+			}
+		}()
+	}
 
 	serviceAccount, err := client.CreateProjectServiceAccount(
 		cmd.String("project-id"),
@@ -108,6 +124,15 @@ func createProjectServiceAccount(ctx context.Context, cmd *cli.Command) error {
 	)
 	if err != nil {
 		return wrapError("create project service account", err)
+	}
+	if keyFile != nil {
+		if serviceAccount.APIKey == nil {
+			return fmt.Errorf("service account was created, but the API returned no one-time secret; no key was saved")
+		}
+		if err := writeOneTimeKey(keyFile, serviceAccount.APIKey.Value); err != nil {
+			return err
+		}
+		keepKeyFile = true
 	}
 
 	fmt.Printf("Project Service Account created:\n")

@@ -1,6 +1,9 @@
 package openaiorgs
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // ProjectServiceAccountsListEndpoint is the base endpoint template for service account management.
 // The %s placeholder must be filled with the project ID for all requests.
@@ -44,7 +47,7 @@ type ProjectServiceAccountAPIKey struct {
 
 	// Value is the actual API key string to be used for authentication.
 	// This value is only returned once during creation and cannot be retrieved later.
-	Value string `json:"value"`
+	Value string `json:"-"`
 
 	// Name is an optional descriptive name for the API key.
 	// This can help identify the key's purpose or usage context.
@@ -57,6 +60,31 @@ type ProjectServiceAccountAPIKey struct {
 	// ID is the unique identifier for this API key.
 	// This can be used to identify and revoke the key later.
 	ID string `json:"id"`
+}
+
+// UnmarshalJSON captures the one-time key value while keeping it out of serialized output.
+func (key *ProjectServiceAccountAPIKey) UnmarshalJSON(data []byte) error {
+	type safeKey ProjectServiceAccountAPIKey
+	var decoded struct {
+		*safeKey
+		Value string `json:"value"`
+	}
+	decoded.safeKey = (*safeKey)(key)
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	key.Value = decoded.Value
+	return nil
+}
+
+// String returns a human-readable representation without disclosing the one-time value.
+func (key ProjectServiceAccountAPIKey) String() string {
+	return fmt.Sprintf("ProjectServiceAccountAPIKey{ID: %s}", key.ID)
+}
+
+// GoString returns a safe representation for Go-syntax formatting.
+func (key ProjectServiceAccountAPIKey) GoString() string {
+	return key.String()
 }
 
 // String returns a human-readable string representation of the ProjectServiceAccount.

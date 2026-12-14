@@ -31,7 +31,7 @@ func TestListUsers(t *testing.T) {
 			name:             "Error response",
 			mockResponse:     ListResponse[User]{},
 			mockResponseCode: 400,
-			expectedError:    fmt.Errorf("API request failed with status code 400: {\"object\":\"\",\"data\":null,\"first_id\":\"\",\"last_id\":\"\",\"has_more\":false}"),
+			expectedError:    fmt.Errorf("API request failed with status code 400"),
 		},
 	}
 
@@ -82,7 +82,7 @@ func TestRetrieveUser(t *testing.T) {
 			name:             "Error response",
 			userID:           "user_123",
 			mockResponseCode: 400,
-			expectedError:    fmt.Errorf("API request failed with status code 400: {\"object\":\"\",\"id\":\"\",\"name\":\"\",\"email\":\"\",\"role\":\"\",\"added_at\":-62135596800}"),
+			expectedError:    fmt.Errorf("API request failed with status code 400"),
 		},
 	}
 
@@ -132,7 +132,7 @@ func TestModifyUser(t *testing.T) {
 			name:             "Error response",
 			userID:           "user_123",
 			newRole:          "owner",
-			expectedError:    fmt.Errorf("failed to modify user role: API request failed with status code 400: null"),
+			expectedError:    fmt.Errorf("failed to modify user role: API request failed with status code 400"),
 			mockResponseCode: 400,
 		},
 	}
@@ -175,7 +175,7 @@ func TestDeleteUser(t *testing.T) {
 			name:             "Error response",
 			userID:           "user_123",
 			mockResponseCode: 400,
-			expectedError:    fmt.Errorf("failed to delete user: API request failed with status code 400: null"),
+			expectedError:    fmt.Errorf("failed to delete user: API request failed with status code 400"),
 		},
 	}
 

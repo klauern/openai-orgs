@@ -3,6 +3,9 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/jarcoal/httpmock"
@@ -138,15 +141,44 @@ func TestGenericToolHandler_ValidationError(t *testing.T) {
 // the tool handler lines in tools.go.
 
 func TestToolHandler_ListProjects(t *testing.T) {
-	_, cleanup := newToolTestClient(t)
-	defer cleanup()
+	tests := []struct {
+		name                string
+		arguments           map[string]any
+		wantIncludeArchived string
+	}{
+		{name: "default active-only", arguments: map[string]any{}, wantIncludeArchived: ""},
+		{name: "active-only", arguments: map[string]any{"activeOnly": true}, wantIncludeArchived: ""},
+		{name: "include archived", arguments: map[string]any{"activeOnly": false}, wantIncludeArchived: "true"},
+	}
 
-	httpmock.RegisterResponder("GET", "=~.*/organization/projects.*",
-		httpmock.NewJsonResponderOrPanic(200, emptyListResponse))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, cleanup := newToolTestClient(t)
+			defer cleanup()
 
-	s, ctx := setupToolServer(t)
-	resp := callTool(t, s, ctx, "list_projects", map[string]any{})
-	assertToolSuccess(t, resp)
+			var requestURL string
+			httpmock.RegisterResponder("GET", "=~.*/organization/projects.*", func(req *http.Request) (*http.Response, error) {
+				requestURL = req.URL.String()
+				return httpmock.NewJsonResponse(200, emptyListResponse)
+			})
+
+			s, ctx := setupToolServer(t)
+			resp := callTool(t, s, ctx, "list_projects", tt.arguments)
+			assertToolSuccess(t, resp)
+
+			parsedURL, err := url.Parse(requestURL)
+			if err != nil {
+				t.Fatalf("parse mocked request URL %q: %v", requestURL, err)
+			}
+			query := parsedURL.Query()
+			if got := query.Get("include_archived"); got != tt.wantIncludeArchived {
+				t.Errorf("include_archived = %q, want %q (URL: %s)", got, tt.wantIncludeArchived, requestURL)
+			}
+			if _, exists := query["include_archived"]; exists && tt.wantIncludeArchived == "" {
+				t.Errorf("include_archived should be omitted from request URL, got %s", requestURL)
+			}
+		})
+	}
 }
 
 func TestToolHandler_CreateProject(t *testing.T) {
@@ -340,6 +372,7 @@ func TestToolHandler_CreateProjectServiceAccount(t *testing.T) {
 	httpmock.RegisterResponder("POST", "=~.*/organization/projects/proj-1/service_accounts$",
 		httpmock.NewJsonResponderOrPanic(200, map[string]any{
 			"object": "organization.project.service_account", "id": "sa-1", "name": "test-sa",
+			"api_key": map[string]any{"id": "key-1", "value": "sk-secret-one-time-key"},
 		}))
 
 	s, ctx := setupToolServer(t)
@@ -347,6 +380,13 @@ func TestToolHandler_CreateProjectServiceAccount(t *testing.T) {
 		"projectId": "proj-1", "name": "test-sa",
 	})
 	assertToolSuccess(t, resp)
+	encoded, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "sk-secret-one-time-key") {
+		t.Fatalf("MCP response disclosed one-time service-account key: %s", encoded)
+	}
 }
 
 func TestToolHandler_DeleteProjectServiceAccount(t *testing.T) {
@@ -377,6 +417,15 @@ func TestToolHandler_RetrieveProjectServiceAccount(t *testing.T) {
 		"projectId": "proj-1", "serviceAccountId": "sa-1",
 	})
 	assertToolSuccess(t, resp)
+}
+
+func TestToolHandler_MissingToken(t *testing.T) {
+	s := server.NewMCPServer("test", "1.0", server.WithToolCapabilities(false))
+	AddTools(s)
+	resp := callTool(t, s, context.Background(), "list_projects", map[string]any{})
+	if _, ok := resp.(mcp.JSONRPCError); !ok {
+		t.Fatalf("expected registered tool to return missing-token error, got %T (%#v)", resp, resp)
+	}
 }
 
 func TestToolHandler_ListUsers(t *testing.T) {

@@ -1,0 +1,38 @@
+name: Go regression checks
+
+on:
+  schedule:
+    - cron: '23 8 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/regression.yaml'
+      - '.github/workflows/release.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    name: Race and vulnerability checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          # Match the release toolchain, not the consumer minimum in go.mod.
+          go-version: '1.27.x'
+          check-latest: true
+      - name: Race detector
+        run: go test -mod=readonly -race -timeout=120s ./...
+      - name: Check reachable Go vulnerabilities
+        if: ${{ !cancelled() }}
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

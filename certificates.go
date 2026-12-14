@@ -43,8 +43,8 @@ func (c *Client) ListOrganizationCertificates(limit int, after string, order str
 // Common errors include invalid certificate format or duplicate names.
 func (c *Client) UploadCertificate(content string, name string) (*Certificate, error) {
 	body := map[string]string{
-		"content": content,
-		"name":    name,
+		"certificate": content,
+		"name":        name,
 	}
 	return Post[Certificate](c.client, OrganizationCertificatesEndpoint, body)
 }
@@ -71,7 +71,7 @@ func (c *Client) GetCertificate(certificateID string, includeContent bool) (*Cer
 		}
 
 		if resp.IsError() {
-			return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+			return nil, apiError(resp)
 		}
 
 		var result Certificate
@@ -120,15 +120,23 @@ func (c *Client) DeleteCertificate(certificateID string) (*CertificateDeletedRes
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
-	var result CertificateDeletedResponse
-	err = json.Unmarshal(resp.Body(), &result)
-	if err != nil {
+	var wireResponse struct {
+		Object  string `json:"object"`
+		ID      string `json:"id"`
+		Deleted *bool  `json:"deleted"`
+	}
+	if err := json.Unmarshal(resp.Body(), &wireResponse); err != nil {
 		return nil, fmt.Errorf("error unmarshaling response: %v", err)
 	}
 
+	result := CertificateDeletedResponse{
+		Object:  wireResponse.Object,
+		ID:      wireResponse.ID,
+		Deleted: wireResponse.Object == "certificate.deleted" && wireResponse.ID == certificateID && (wireResponse.Deleted == nil || *wireResponse.Deleted),
+	}
 	return &result, nil
 }
 

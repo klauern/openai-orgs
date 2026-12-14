@@ -21,7 +21,7 @@ func NewMCPServer(ctx context.Context) *server.MCPServer {
 		server.WithInstructions(instructions),
 		server.WithLogging(),
 		server.WithToolCapabilities(true),
-		server.WithResourceCapabilities(true, true),
+		server.WithResourceCapabilities(false, false),
 	)
 
 	AddTools(mcpServer)

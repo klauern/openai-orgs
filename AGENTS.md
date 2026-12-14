@@ -1,98 +1,56 @@
 # AGENTS.md
 
-This file provides guidance to AI coding agents when working with code in this repository.
-Following the [agents.md](https://agents.md/) standard for universal agent configuration.
+Guidance for coding agents working in this repository.
 
-# OpenAI Orgs Project Guide
+## Project scope
 
-## Project Overview
+This Go CLI/API client covers a selected set of OpenAI Platform Administration API organization and project operations; it is not a promise of full API parity. The MCP server exposes a narrower subset than the CLI. Check the actual command tree (`cmd/openai-orgs/main.go`), MCP registrations, and current `--help` output before describing coverage.
 
-This is a Go CLI tool and API client for managing OpenAI Platform Administration APIs. It provides comprehensive management capabilities for OpenAI organizations including projects, users, API keys, service accounts, certificates, audit logs, and more. The project also includes an MCP (Model Context Protocol) server for AI assistant integration.
+The CLI authenticates with an organization Admin API key from `OPENAI_API_KEY`. This is not a project API key managed by `project-api-keys`. Keep credentials out of command-line arguments, inline configuration, logs, and tests; use synthetic values or environment injection in tests. One-time Admin API key and project service-account credentials can be saved with `--key-file`, which exclusively creates a new file with mode 0600 on Unix. Warn users to secure its parent directory; Unix mode bits do not guarantee Windows ACLs.
 
-## Common Commands
+## Go and common checks
+
+The module minimum is Go 1.26.0 (`go.mod`). Use a supported, patched Go toolchain for development. Use repository Taskfile targets where available:
 
 - Build: `task build` or `go build -v ./...`
-- Install: `task install`
+- Test: `task test` or `go test -v -coverprofile=coverage.out -timeout=120s -parallel=10 ./...`
 - Lint: `task lint` or `golangci-lint run`
-- Format: `task fmt` or `gofmt -s -w -e .`
-- Test all: `task test` or `go test -v -coverprofile=coverage.out -timeout=120s -parallel=10 ./...`
-- Test single file: `go test -v ./path/to/file_test.go`
-- Test specific test: `go test -v ./... -run "TestName"`
-- Test coverage: `task cover`
-- MCP build: `task mcp:build`
-- MCP test: `task mcp:test`
-- MCP dev: `task mcp:dev` (requires npm/npx for inspector)
+- Check formatting: `task fmt`; format only changed Go files with `go run mvdan.cc/gofumpt@v0.12.0 -w <file.go>`
+- MCP build/test: `task mcp:build`, `task mcp:test`
+- Install: `task install`; coverage: `task cover`; inspector: `task mcp:dev` (npm/npx).
+- Focused tests: `go test -v ./... -run 'TestName'`.
 
-## Architecture Overview
+- The standard test job checks the consumer minimum in `go.mod`. Release builds and the race/vulnerability workflow use the latest Go 1.27 patch. Update both workflows together when changing the release runtime.
+- Regression checks run on relevant PRs, Monday at 08:23 UTC and on demand. They share one 15-minute Linux job to limit cost. The PR author or, for scheduled failures, the repository maintainer should reproduce with `go test -race ./...` and `go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...`. Triage reachable findings privately before release. Do not require this path-filtered check on every PR.
 
-### Core Components
+The CLI is the GoReleaser release artifact for Linux, macOS, and Windows. MCP is installed/built from source (`go install ./cmd/mcp`, `task mcp:build`), not included in GoReleaser archives. The test suite uses mocks; don't make live OpenAI requests during verification.
 
-- **Root Package**: Generic HTTP client with built-in rate limiting and retry logic using `resty/v2`
-- **`/cmd/openai-orgs`**: Main CLI application with subcommands for each OpenAI API resource
-- **`/cmd/mcp`**: Model Context Protocol server implementation
-- **`/pkg/mcp`**: MCP-specific utilities and tools
+When changing docs, verify example syntax with CLI `--help` only; that check must not invoke live API operations. Do not use actual credentials in examples.
 
-### API Client Design
+## Architecture and implemented behavior
 
-The core API client (`api_client.go`) uses Go generics for type-safe operations:
-- `Get[T]`, `GetSingle[T]`, `Post[T]` for common HTTP operations; `Delete` (non-generic, returns only error)
-- Conservative retry strategy: 20 retries, 5-second wait, max 5-minute backoff
-- Generic `ListResponse[T]` for paginated API responses
+- Root package: generic HTTP client (`api_client.go`) and resource operations.
+- `cmd/openai-orgs`: CLI entry point. Implement command groups and actions in `cmd/`.
+- `cmd/mcp` and `pkg/mcp`: stdio MCP server, tools, and resources.
+- `interfaces.go`: client interface for dependency injection. Keep it source-compatible; optional admin key expiry is on `*Client`.
+- `types.go`: shared types and constants. Use `UnixSeconds` for timestamps.
+- `api_client.go`: generic `Get[T]`, `GetSingle[T]` and `Post[T]`; `Delete` returns an error only.
 
-### Resource Coverage
+Retry policy is restricted to safe GET/HEAD requests: up to 20 retries on transient transport errors, 429, and 5xx, with exponential backoff. Mutations are not retried automatically. Admin API key scopes are unsupported; do not add documentation or examples suggesting scopes can be assigned.
 
-**Organization Level**: users, invites, admin API keys, certificates, audit logs
-**Project Level**: projects, project users, project API keys, project service accounts, project rate limits, project certificates
+Certificate upload is organization-level (`certificates org upload`). Require exactly one input source; PEM validation is left to the API. Check returned IDs and active states for activation changes. Project certificate commands support list/activate/deactivate. MCP does not support resource subscriptions or update notifications.
 
-Each resource follows consistent patterns: list, create, retrieve, modify, delete operations.
+Most lists use `--limit` and `--after`. For usage, `--after` carries a page cursor, `--paginate` follows pages, and `--start-date` must be RFC3339. Output support varies by handler; see README.md.
 
-## Code Style Guidelines
+## Testing conventions
 
-- **Testing**: Use helper functions for test setup/teardown, mock external APIs with `jarcoal/httpmock`
-  - NEVER use testify for test generation (per `.cursorrules`)
-  - Test helpers are centralized in [test_helpers.go](test_helpers.go)
-  - **Test Helper Pattern**: Use `newTestHelper(t)` which provides:
-    - Pre-configured mocked client with retries disabled
-    - `mockResponse(method, endpoint, statusCode, response)` - registers mock HTTP responses
-    - `assertRequest(method, endpoint, times)` - verifies expected request counts
-    - `cleanup()` - must be called via `defer` to reset mocks after tests
-- Follow Go error handling pattern (check err != nil)
-- **Error handling**: Use `fmt.Errorf` with context wrapping, e.g., `fmt.Errorf("error making request: %v", err)`
-- **Comments**: Document exported functions and types with meaningful comments
-- CLI commands should be organized in subpackages under [cmd/](cmd/)
-- All API endpoints should have corresponding CLI commands
-- **Imports**: Standard Go import organization (stdlib first, then external)
-  - Core dependencies: `resty/v2` for HTTP, `urfave/cli/v3` for CLI, `httpmock` for testing
-- **Naming**:
-  - Types: PascalCase (e.g., `Client`, `ListResponse`)
-  - Constants: Use prefix conventions (e.g., `OwnerTypeUser`)
-  - Functions: PascalCase for exported, camelCase for internal
-  - Parameters: lowercase, exported fields: camelCase
-- **Types**: Use generics for common operations, strongly type constants with custom types
-- Use `UnixSeconds` type for timestamp handling
+- Mock external HTTP interactions with `jarcoal/httpmock`; do not mock away the command action being tested.
+- Use `newTestHelper(t)` from `test_helpers.go` for a preconfigured client with retries disabled, `mockResponse`, `assertRequest`, and cleanup (defer cleanup).
+- Test CLI behavior through its real command actions and mocked responses in `cmd/cmd_test_helpers.go`.
+- Do not use testify for test generation (repository convention).
+- Keep exported Go declarations documented; use standard import grouping and Go error wrapping with operation context.
 
-## Project Structure
-
-- `/cmd/openai-orgs` - Main CLI commands and entry point
-- `/cmd/mcp` - Model Context Protocol server
-- `/pkg/mcp` - MCP implementation details
-- Root package - Core API client implementation with individual resource files
-- `interfaces.go` - Complete API interface contract for dependency injection
-- `types.go` - Central type definitions and constants
-- `test_helpers.go` - Shared testing utilities and HTTP mocking patterns
-
-## Development Patterns
-
-- **Interface Design**: `OpenAIOrgsClient` interface in [interfaces.go](interfaces.go) defines all operations for easy testing and dependency injection
-- **Generic Operations**: Type-safe HTTP operations using Go generics in [api_client.go](api_client.go)
-  - `Get[T]`, `GetSingle[T]`, `Post[T]` for common HTTP operations; `Delete` (non-generic, returns only error)
-  - All use `*resty.Client` as first parameter for testability
-- **Consistent CLI Structure**: Each resource has list/create/retrieve/modify/delete subcommands
-  - Output formats: `--output pretty|json|jsonl` (default: pretty)
-- **Pagination**: Standard `--limit` and `--after` flags across list commands
-- **Authentication**: Uses `OPENAI_API_KEY` environment variable
-- **Mocking Strategy**: Mock HTTP responses with `httpmock`, not OpenAI API behavior
-- **Recent Features**: Certificates API with full mutual TLS lifecycle management
+Run the smallest relevant test while iterating, then the appropriate package or full suite. Avoid global formatting changes for a focused documentation or code task.
 
 ## Key Dependencies
 
@@ -108,8 +66,7 @@ The MCP server provides AI assistants with tools and resources for managing Open
 - [cmd/mcp/main.go](cmd/mcp/main.go) - Server entry point
 - [pkg/mcp/server.go](pkg/mcp/server.go) - Server setup and registration
 - [pkg/mcp/tools.go](pkg/mcp/tools.go) - Tool implementations with reflection-based parameter validation
-- [pkg/mcp/resources.go](pkg/mcp/resources.go) - Dynamic resource templates and subscriptions
+- [pkg/mcp/resources.go](pkg/mcp/resources.go) - Static resource handlers
 - [pkg/mcp/auth.go](pkg/mcp/auth.go) - Authentication handling
 - [pkg/mcp/uri.go](pkg/mcp/uri.go) - URI parsing and routing
-
-MCP server exposes all OpenAI org management operations as tools, with automatic type validation via reflection.
+- [pkg/mcp/resource_templates.go](pkg/mcp/resource_templates.go) - Parameterized resource handlers

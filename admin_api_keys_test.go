@@ -1,36 +1,52 @@
 package openaiorgs
 
 import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
-	"time"
+
+	"github.com/jarcoal/httpmock"
 )
+
+func TestAdminAPIKeySecretIsNotSerialized(t *testing.T) {
+	var key AdminAPIKey
+	if err := json.Unmarshal([]byte(`{"id":"key_1","value":"synthetic-secret"}`), &key); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rendered := range []string{
+		string(encoded), key.String(), fmt.Sprintf("%v", key), fmt.Sprintf("%+v", key),
+		fmt.Sprintf("%v", &key), fmt.Sprintf("%+v", &key), fmt.Sprintf("%#v", key),
+	} {
+		if strings.Contains(rendered, "synthetic-secret") {
+			t.Fatalf("one-time secret was disclosed: %s", rendered)
+		}
+	}
+	if key.Value != "synthetic-secret" {
+		t.Fatalf("UnmarshalJSON lost one-time value: %q", key.Value)
+	}
+}
+
+func TestOneTimeKeysRejectInvalidValueTypes(t *testing.T) {
+	for _, target := range []any{&AdminAPIKey{}, &ProjectServiceAccountAPIKey{}} {
+		if err := json.Unmarshal([]byte(`{"id":"key_1","value":123}`), target); err == nil {
+			t.Errorf("%T accepted a non-string secret", target)
+		}
+	}
+}
 
 func TestListAdminAPIKeys(t *testing.T) {
 	h := newTestHelper(t)
 	defer h.cleanup()
 
-	// Mock response data
-	now := time.Now()
-	mockAPIKeys := []AdminAPIKey{
-		{
-			Object:        "api_key",
-			ID:            "key_123",
-			Name:          "Test API Key",
-			RedactedValue: "sk-****",
-			CreatedAt:     UnixSeconds(now),
-			LastUsedAt:    UnixSeconds(now.Add(-1 * time.Hour)),
-			Scopes:        []string{"organization.read", "organization.write"},
-		},
-	}
-
-	// Register mock response
-	response := ListResponse[AdminAPIKey]{
-		Object:  "list",
-		Data:    mockAPIKeys,
-		FirstID: "key_123",
-		LastID:  "key_123",
-		HasMore: false,
-	}
+	// Keep this as raw wire JSON so response marshaling cannot hide or alter secret fields.
+	response := json.RawMessage(`{"object":"list","data":[{"object":"api_key","id":"key_123","name":"Test API Key","redacted_value":"sk-****","created_at":1700000000,"last_used_at":1699996400,"scopes":["organization.read","organization.write"]}],"first_id":"key_123","last_id":"key_123","has_more":false}`)
 	h.mockResponse("GET", AdminAPIKeysEndpoint, 200, response)
 
 	// Make the API call
@@ -44,11 +60,11 @@ func TestListAdminAPIKeys(t *testing.T) {
 		t.Errorf("Expected 1 API key, got %d", len(apiKeys.Data))
 		return
 	}
-	if mockAPIKeys[0].ID != apiKeys.Data[0].ID {
-		t.Errorf("Expected ID %s, got %s", mockAPIKeys[0].ID, apiKeys.Data[0].ID)
+	if apiKeys.Data[0].ID != "key_123" {
+		t.Errorf("Expected ID key_123, got %s", apiKeys.Data[0].ID)
 	}
-	if mockAPIKeys[0].Name != apiKeys.Data[0].Name {
-		t.Errorf("Expected Name %s, got %s", mockAPIKeys[0].Name, apiKeys.Data[0].Name)
+	if apiKeys.Data[0].Name != "Test API Key" {
+		t.Errorf("Expected Name Test API Key, got %s", apiKeys.Data[0].Name)
 	}
 
 	// Verify the request was made
@@ -59,20 +75,11 @@ func TestCreateAdminAPIKey(t *testing.T) {
 	h := newTestHelper(t)
 	defer h.cleanup()
 
-	mockAPIKey := AdminAPIKey{
-		Object:        "api_key",
-		ID:            "key_123",
-		Name:          "New API Key",
-		RedactedValue: "sk-****",
-		CreatedAt:     UnixSeconds(time.Now()),
-		LastUsedAt:    UnixSeconds(time.Now()),
-		Scopes:        []string{"organization.read"},
-	}
-
-	h.mockResponse("POST", AdminAPIKeysEndpoint, 200, mockAPIKey)
+	const mockAPIKeyID = "key_123"
+	h.mockResponse("POST", AdminAPIKeysEndpoint, 200, json.RawMessage(`{"object":"api_key","id":"key_123","name":"New API Key","redacted_value":"sk-****","value":"synthetic-admin-secret","created_at":1700000000,"last_used_at":1700000000,"scopes":["organization.read"]}`))
 
 	// Make the API call
-	apiKey, err := h.client.CreateAdminAPIKey("New API Key", []string{"organization.read"})
+	apiKey, err := h.client.CreateAdminAPIKey("New API Key", nil)
 	// Assert results
 	if err != nil {
 		t.Errorf("Expected no error, got %v", err)
@@ -81,15 +88,63 @@ func TestCreateAdminAPIKey(t *testing.T) {
 		t.Error("Expected API key, got nil")
 		return
 	}
-	if mockAPIKey.ID != apiKey.ID {
-		t.Errorf("Expected ID %s, got %s", mockAPIKey.ID, apiKey.ID)
+	if mockAPIKeyID != apiKey.ID {
+		t.Errorf("Expected ID %s, got %s", mockAPIKeyID, apiKey.ID)
 	}
-	if mockAPIKey.Name != apiKey.Name {
-		t.Errorf("Expected Name %s, got %s", mockAPIKey.Name, apiKey.Name)
+	if apiKey.Name != "New API Key" {
+		t.Errorf("Expected Name New API Key, got %s", apiKey.Name)
+	}
+	if apiKey.Value != "synthetic-admin-secret" {
+		t.Errorf("Expected create-only value, got %q", apiKey.Value)
+	}
+	for _, rendered := range []string{fmt.Sprintf("%v", *apiKey), fmt.Sprintf("%+v", *apiKey), fmt.Sprintf("%v", apiKey), fmt.Sprintf("%+v", apiKey)} {
+		if strings.Contains(rendered, apiKey.Value) {
+			t.Errorf("admin key value leaked through formatting: %s", rendered)
+		}
 	}
 
 	// Verify the request was made
 	h.assertRequest("POST", AdminAPIKeysEndpoint, 1)
+}
+
+func TestCreateAdminAPIKeyValidatesExpiry(t *testing.T) {
+	h := newTestHelper(t)
+	defer h.cleanup()
+	invalid := int64(31536001)
+	if _, err := h.client.CreateAdminAPIKeyWithOptions("Too long", AdminAPIKeyCreateOptions{ExpiresInSeconds: &invalid}); err == nil {
+		t.Fatal("expected out-of-range expiry to fail")
+	}
+	h.assertRequest("POST", AdminAPIKeysEndpoint, 0)
+}
+
+func TestCreateAdminAPIKeyRequestContract(t *testing.T) {
+	h := newTestHelper(t)
+	defer h.cleanup()
+	var body string
+	httpmock.RegisterResponder("POST", testBaseURL+AdminAPIKeysEndpoint, func(req *http.Request) (*http.Response, error) {
+		data, err := io.ReadAll(req.Body)
+		if err != nil {
+			return nil, err
+		}
+		body = string(data)
+		return httpmock.NewJsonResponse(200, map[string]string{"id": "key_123", "name": "contract"})
+	})
+	expires := int64(3600)
+	if _, err := h.client.CreateAdminAPIKeyWithOptions("contract", AdminAPIKeyCreateOptions{ExpiresInSeconds: &expires}); err != nil {
+		t.Fatal(err)
+	}
+	if body != `{"expires_in_seconds":3600,"name":"contract"}` {
+		t.Errorf("unexpected create body: %s", body)
+	}
+}
+
+func TestCreateAdminAPIKeyRejectsScopes(t *testing.T) {
+	h := newTestHelper(t)
+	defer h.cleanup()
+	if _, err := h.client.CreateAdminAPIKey("Scoped", []string{"organization.read"}); err == nil {
+		t.Fatal("expected scopes to be rejected")
+	}
+	h.assertRequest("POST", AdminAPIKeysEndpoint, 0)
 }
 
 func TestRetrieveAdminAPIKey(t *testing.T) {
@@ -97,17 +152,7 @@ func TestRetrieveAdminAPIKey(t *testing.T) {
 	defer h.cleanup()
 
 	apiKeyID := "key_123"
-	mockAPIKey := AdminAPIKey{
-		Object:        "api_key",
-		ID:            apiKeyID,
-		Name:          "Test API Key",
-		RedactedValue: "sk-****",
-		CreatedAt:     UnixSeconds(time.Now()),
-		LastUsedAt:    UnixSeconds(time.Now()),
-		Scopes:        []string{"organization.read", "organization.write"},
-	}
-
-	h.mockResponse("GET", AdminAPIKeysEndpoint+"/"+apiKeyID, 200, mockAPIKey)
+	h.mockResponse("GET", AdminAPIKeysEndpoint+"/"+apiKeyID, 200, json.RawMessage(`{"object":"api_key","id":"key_123","name":"Test API Key","redacted_value":"sk-****","created_at":1700000000,"last_used_at":1700000000,"scopes":["organization.read","organization.write"]}`))
 
 	// Make the API call
 	apiKey, err := h.client.RetrieveAdminAPIKey(apiKeyID)
@@ -119,8 +164,8 @@ func TestRetrieveAdminAPIKey(t *testing.T) {
 		t.Error("Expected API key, got nil")
 		return
 	}
-	if mockAPIKey.ID != apiKey.ID {
-		t.Errorf("Expected ID %s, got %s", mockAPIKey.ID, apiKey.ID)
+	if apiKey.ID != apiKeyID {
+		t.Errorf("Expected ID %s, got %s", apiKeyID, apiKey.ID)
 	}
 
 	// Verify the request was made

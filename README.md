@@ -1,183 +1,89 @@
-# openai-orgs - CLI for OpenAI Platform Management API
+# openai-orgs
 
 [![codecov](https://codecov.io/gh/klauern/openai-orgs/graph/badge.svg?token=7ENEG01SSU)](https://codecov.io/gh/klauern/openai-orgs)
 
-`openai-orgs` is a comprehensive command-line interface (CLI) tool and API client for managing OpenAI Platform Administration APIs. It provides comprehensive management capabilities for OpenAI organizations including projects, users, API keys, service accounts, certificates, audit logs, and more. The project also includes a Model Context Protocol (MCP) server for AI assistant integration.
+`openai-orgs` provides a Go client, CLI and stdio MCP server for the [OpenAI Administration API](https://developers.openai.com/api/reference/overview/). Manage projects and their users, API keys, service accounts and rate limits. At the organization level, manage users, invites, admin keys and certificates, or inspect audit logs, usage and costs.
 
-## Installation
+## Install
 
-### CLI Tool
+Building this checkout requires Go 1.26.0 or newer. Use a supported, patched toolchain; the release and regression workflows use Go 1.27.x. To install the latest **released** CLI:
 
-To install `openai-orgs`, make sure you have Go installed on your system, then run:
-
-```bash
+```sh
 go install github.com/klauern/openai-orgs/cmd/openai-orgs@latest
 ```
 
-### MCP Server
+GitHub releases are built by GoReleaser for Linux, macOS, and Windows, and currently include the CLI binary only. To build/install the MCP server from source, use `go install github.com/klauern/openai-orgs/cmd/mcp@latest`; the MCP server is not a GoReleaser release artifact.
 
-To install the MCP server:
+This README describes the current source tree. For unreleased features, run `go install ./cmd/openai-orgs` or `go install ./cmd/mcp` from this checkout. For development, [Task](https://taskfile.dev/) provides `task build`, `task mcp:build` and `task test`.
+
+## Authentication and secret handling
+
+Use an **organization Admin API key**, not a project key. Have your secret manager inject `OPENAI_API_KEY` into the process environment. For an interactive Bash session you can also enter it without echoing or saving it in shell history:
 
 ```bash
-go install github.com/klauern/openai-orgs/cmd/mcp@latest
+read -r -s -p 'OpenAI Admin API key: ' OPENAI_API_KEY
+printf '\n'
+export OPENAI_API_KEY
+# Run the commands you need, then clear the variable:
+unset OPENAI_API_KEY
 ```
 
-### Development Setup
+`project-api-keys` manages project credentials. Creating a project service account also returns a one-time project credential.
 
-For development, you can use the included Task runner:
+Admin API keys and project service-account credentials are shown only once by the API. Use `--key-file PATH` on their `create` commands to write the secret to a new file (exclusive create, mode 0600 on Unix). Without it, the CLI warns that the secret won't be displayed; the key cannot later be recovered. Protect the destination directory and file. Unix mode bits are not a Windows ACL guarantee: set and verify restrictive Windows permissions separately. Don't pass secrets using `--api-key` on the command line.
 
-```bash
-# Install Task if you don't have it
-go install github.com/go-task/task/v3/cmd/task@latest
+## CLI usage
 
-# Build the CLI
-task build
+Use help to discover exact commands and flags without sending API requests:
 
-# Build the MCP server
-task mcp:build
-
-# Run tests
-task test
-```
-
-## Configuration
-
-Before using `openai-orgs`, you need to set up your OpenAI API key:
-
-1. Log in to your OpenAI account at <https://platform.openai.com/>
-2. Navigate to the API keys section
-3. Create a new API key
-4. Set the API key as an environment variable:
-
-```bash
-export OPENAI_API_KEY=your_api_key_here
-```
-
-## Usage
-
-`openai-orgs` uses subcommands to organize its functionality. Here are the main commands:
-
-### Organization Level Commands
-- `audit-logs`: Manage audit logs
-- `invites`: Manage organization invites
-- `users`: Manage organization users
-- `admin-api-keys`: Manage organization admin API keys
-- `certificates`: Manage organization certificates (mutual TLS)
-
-### Project Level Commands
-- `projects`: Manage organization projects
-- `project-users`: Manage project users
-- `project-service-accounts`: Manage project service accounts
-- `project-api-keys`: Manage project API keys
-- `project-rate-limits`: Manage project rate limits
-- `project-certificates`: Manage project certificates
-
-### Output Formats
-
-All commands support multiple output formats via the `--output` flag:
-- `pretty` (default): Human-readable formatted output
-- `json`: JSON format
-- `jsonl`: JSON Lines format
-
-To see available subcommands and options for each command, use the `--help` flag:
-
-```bash
+```sh
 openai-orgs --help
-openai-orgs <command> --help
+openai-orgs certificates --help
+openai-orgs usage completions --help
 ```
 
-### Examples
+Examples below are command shapes; run mutating commands only when intended:
 
-1. List all users in the organization:
-
-```bash
-openai-orgs users list
-```
-
-2. Create a new project:
-
-```bash
-openai-orgs projects create --name "My New Project"
-```
-
-3. List project API keys with JSON output:
-
-```bash
-openai-orgs project-api-keys list --project-id <project_id> --output json
-```
-
-4. Create an invite:
-
-```bash
+```sh
+openai-orgs projects list --limit 20
+openai-orgs projects create --name "My project"
+openai-orgs --output json project-api-keys list --project-id proj_example
 openai-orgs invites create --email user@example.com --role member
+openai-orgs usage completions --start-date 2025-01-01T00:00:00Z --end-date 2025-01-02T00:00:00Z --paginate --output jsonl
 ```
 
-5. Manage certificates for mutual TLS:
+Most list commands take `--limit` and `--after` (the resource ID cursor) for manual pagination. Usage commands also take `--after` for their page cursor; use `--paginate` to fetch all usage pages. Usage requires RFC3339 `--start-date` and supports optional `--end-date` and repeatable `--project-id` filters.
 
-```bash
-openai-orgs certificates list
-openai-orgs certificates create --cert-file ./cert.pem
+**Output depends on the command.** For usage and audit logs, put `--output pretty|json|jsonl` (or `-o`) after the command. Project API key list/retrieve and project rate-limit list/modify honor the global `--output json` before the command; they don't emit JSON Lines. Other commands, including admin key management, print tables or status messages even when a global output flag is set.
+
+### Certificates
+
+Certificate upload is organization-level only and accepts PEM via a file or inline content (prefer the file form):
+
+```sh
+openai-orgs certificates org upload --name Example --content-file ./certificate.pem
+openai-orgs certificates org list --limit 20
+openai-orgs certificates project list --project-id proj_example
 ```
 
-6. View audit logs:
+Pass exactly one of `--content-file` and `--content`. The service validates the PEM. Project commands can list, activate and deactivate certificates but cannot upload them. The CLI checks returned certificate IDs and active states for activation changes, and the deleted object and ID for deletion.
 
-```bash
-openai-orgs audit-logs list --limit 10
-```
+### Compatibility notes
 
-## MCP Server
+- Admin key creation accepts a name and optional `--expires-in-seconds` (1–31536000). Unsupported scopes are rejected. Go callers can use `(*Client).CreateAdminAPIKeyWithOptions`; the older method still accepts empty scopes.
+- The client retries GET and HEAD on transient transport errors, HTTP 429 and 5xx responses (up to 20 retries with backoff). It does not retry mutations. If a connection drops, check the remote state before repeating a write.
+- API errors no longer include raw response bodies. Use the HTTP status and request ID, when present, for support.
 
-The project includes a Model Context Protocol (MCP) server that provides AI assistants with tools and resources for managing OpenAI organizations.
+## MCP server
 
-### Running the MCP Server
+Run the source-installed `mcp` binary over stdio. Configure `OPENAI_API_KEY` in the host's secret store or environment, not in shared configuration. Only connect trusted clients: the server exposes operations that can change your organization.
 
-```bash
-# Run the MCP server
-mcp
-
-# For development with debugging
-task mcp:dev
-```
-
-### MCP Features
-
-- **Tools**: Complete set of tools for all OpenAI organization and project management operations
-- **Resources**: Dynamic resource templates and subscription management
-- **Type Safety**: Reflection-based parameter validation
-- **Integration**: Works with Claude Desktop and other MCP-compatible AI assistants
-
-### MCP Configuration
-
-Add to your MCP client configuration (e.g., Claude Desktop):
-
-```json
-{
-  "mcpServers": {
-    "openai-orgs": {
-      "command": "mcp",
-      "env": {
-        "OPENAI_API_KEY": "your_api_key_here"
-      }
-    }
-  }
-}
-```
-
-## Default Settings
-
-- The CLI uses the OpenAI API base URL: `https://api.openai.com/v1`
-- Authentication is handled using the `OPENAI_API_KEY` environment variable
-- List commands typically have optional `--limit` and `--after` flags to control pagination
-- Conservative retry strategy: 20 retries, 5-second wait, max 5-minute backoff
-
-## Error Handling
-
-If an error occurs during command execution, the CLI will display an error message and exit with a non-zero status code.
+Use `tools/list` to discover project, membership, invitation and usage tools. Use `resources/list` and `resources/templates/list` for snapshots including active projects, current members and usage. Subscriptions, update notifications, certificate management and admin-key operations aren't available over MCP. The service-account creation tool discards the one-time key; use the CLI with `--key-file` if you need it. See [package documentation](pkg/mcp/doc.go) or run `task mcp:dev` for the inspector.
 
 ## Contributing
 
-Contributions to `openai-orgs` are welcome! Please submit issues and pull requests on the GitHub repository.
+See [AGENTS.md](AGENTS.md) for project-specific build, test, and contributor guidance. Tests use local mocks; verify CLI examples with `--help` when documentation changes and do not make live requests as part of documentation checks. Contributions are welcome via GitHub issues and pull requests.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+MIT; see [LICENSE](LICENSE).

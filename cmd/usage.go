@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	openaiorgs "github.com/klauern/openai-orgs"
@@ -83,18 +84,19 @@ func commonUsageFlags() []cli.Flag {
 			Usage:    "Start date for the query (RFC3339 format)",
 			Required: true,
 		},
+		&cli.StringSliceFlag{
+			Name:  "project-id",
+			Usage: "Filter by project ID (repeatable)",
+		},
 		&cli.StringFlag{
 			Name:  "end-date",
 			Usage: "End date for the query (RFC3339 format)",
 		},
 		&cli.StringFlag{
-			Name:  "project-id",
-			Usage: "Filter by project ID",
-		},
-		&cli.StringFlag{
 			Name:    "output",
 			Aliases: []string{"o"},
 			Usage:   "Output format (pretty, json, jsonl)",
+			Action:  ValidateOutputFormat,
 			Value:   "pretty",
 		},
 		&cli.BoolFlag{
@@ -109,43 +111,46 @@ func commonUsageFlags() []cli.Flag {
 	}
 }
 
-func buildUsageQueryParams(cmd *cli.Command) map[string]string {
+func buildUsageQueryParams(cmd *cli.Command) (map[string]string, error) {
 	params := make(map[string]string)
 
 	if cmd.IsSet("limit") {
 		params["limit"] = fmt.Sprintf("%d", cmd.Int("limit"))
 	}
-
 	if cmd.IsSet("after") {
-		params["after"] = cmd.String("after")
+		params["page"] = cmd.String("after")
 	}
 
-	// Required start_time parameter
-	if cmd.IsSet("start-date") {
-		t, err := time.Parse(time.RFC3339, cmd.String("start-date"))
-		if err == nil {
-			params["start_time"] = fmt.Sprintf("%d", t.Unix())
-		}
+	start, err := time.Parse(time.RFC3339, cmd.String("start-date"))
+	if err != nil {
+		return nil, fmt.Errorf("invalid --start-date (expected RFC3339): %w", err)
 	}
+	params["start_time"] = fmt.Sprintf("%d", start.Unix())
 
-	// Optional end_time parameter
 	if cmd.IsSet("end-date") {
-		t, err := time.Parse(time.RFC3339, cmd.String("end-date"))
-		if err == nil {
-			params["end_time"] = fmt.Sprintf("%d", t.Unix())
+		end, err := time.Parse(time.RFC3339, cmd.String("end-date"))
+		if err != nil {
+			return nil, fmt.Errorf("invalid --end-date (expected RFC3339): %w", err)
 		}
+		if end.Unix() <= start.Unix() {
+			return nil, fmt.Errorf("--end-date must be after --start-date")
+		}
+		params["end_time"] = fmt.Sprintf("%d", end.Unix())
 	}
 
-	if cmd.IsSet("project-id") {
-		params["project_id"] = cmd.String("project-id")
+	if projectIDs := cmd.StringSlice("project-id"); len(projectIDs) > 0 {
+		params["project_ids"] = strings.Join(projectIDs, ",")
 	}
 
-	return params
+	return params, nil
 }
 
 func getCompletionsUsage(ctx context.Context, cmd *cli.Command) error {
+	params, err := buildUsageQueryParams(cmd)
+	if err != nil {
+		return err
+	}
 	client := newClient(ctx, cmd)
-	params := buildUsageQueryParams(cmd)
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
@@ -304,8 +309,11 @@ func outputCompletionsUsagePretty(response *openaiorgs.CompletionsUsageResponse,
 }
 
 func getEmbeddingsUsage(ctx context.Context, cmd *cli.Command) error {
+	params, err := buildUsageQueryParams(cmd)
+	if err != nil {
+		return err
+	}
 	client := newClient(ctx, cmd)
-	params := buildUsageQueryParams(cmd)
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
@@ -462,8 +470,11 @@ func outputEmbeddingsUsagePretty(response *openaiorgs.EmbeddingsUsageResponse, v
 }
 
 func getModerationsUsage(ctx context.Context, cmd *cli.Command) error {
+	params, err := buildUsageQueryParams(cmd)
+	if err != nil {
+		return err
+	}
 	client := newClient(ctx, cmd)
-	params := buildUsageQueryParams(cmd)
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
@@ -620,8 +631,11 @@ func outputModerationsUsagePretty(response *openaiorgs.ModerationsUsageResponse,
 }
 
 func getImagesUsage(ctx context.Context, cmd *cli.Command) error {
+	params, err := buildUsageQueryParams(cmd)
+	if err != nil {
+		return err
+	}
 	client := newClient(ctx, cmd)
-	params := buildUsageQueryParams(cmd)
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
@@ -784,8 +798,11 @@ func outputImagesUsagePretty(response *openaiorgs.ImagesUsageResponse, verbose b
 }
 
 func getAudioSpeechesUsage(ctx context.Context, cmd *cli.Command) error {
+	params, err := buildUsageQueryParams(cmd)
+	if err != nil {
+		return err
+	}
 	client := newClient(ctx, cmd)
-	params := buildUsageQueryParams(cmd)
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
@@ -928,8 +945,11 @@ func outputAudioSpeechesUsagePretty(response *openaiorgs.AudioSpeechesUsageRespo
 }
 
 func getAudioTranscriptionsUsage(ctx context.Context, cmd *cli.Command) error {
+	params, err := buildUsageQueryParams(cmd)
+	if err != nil {
+		return err
+	}
 	client := newClient(ctx, cmd)
-	params := buildUsageQueryParams(cmd)
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
@@ -1072,8 +1092,11 @@ func outputAudioTranscriptionsUsagePretty(response *openaiorgs.AudioTranscriptio
 }
 
 func getVectorStoresUsage(ctx context.Context, cmd *cli.Command) error {
+	params, err := buildUsageQueryParams(cmd)
+	if err != nil {
+		return err
+	}
 	client := newClient(ctx, cmd)
-	params := buildUsageQueryParams(cmd)
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
@@ -1206,8 +1229,11 @@ func outputVectorStoresUsagePretty(response *openaiorgs.VectorStoresUsageRespons
 }
 
 func getCodeInterpreterUsage(ctx context.Context, cmd *cli.Command) error {
+	params, err := buildUsageQueryParams(cmd)
+	if err != nil {
+		return err
+	}
 	client := newClient(ctx, cmd)
-	params := buildUsageQueryParams(cmd)
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")
@@ -1340,8 +1366,11 @@ func outputCodeInterpreterUsagePretty(response *openaiorgs.CodeInterpreterUsageR
 }
 
 func getCostsUsage(ctx context.Context, cmd *cli.Command) error {
+	params, err := buildUsageQueryParams(cmd)
+	if err != nil {
+		return err
+	}
 	client := newClient(ctx, cmd)
-	params := buildUsageQueryParams(cmd)
 	outputFormat := cmd.String("output")
 	verbose := cmd.Bool("verbose")
 	paginate := cmd.Bool("paginate")

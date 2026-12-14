@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
+	"time"
 
 	openaiorgs "github.com/klauern/openai-orgs"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -51,10 +53,15 @@ func (ps *ParamSchema) ToMCPParameterSchema() map[string]any {
 			fieldType = "number"
 		case reflect.Bool:
 			fieldType = "boolean"
+		case reflect.Slice:
+			fieldType = "array"
 		}
 		prop := map[string]any{
 			"type":        fieldType,
 			"description": f.Description,
+		}
+		if f.Type == reflect.Slice {
+			prop["items"] = map[string]string{"type": "string"}
 		}
 		if len(f.Enum) > 0 {
 			prop["enum"] = f.Enum
@@ -77,6 +84,9 @@ func (ps *ParamSchema) ToMCPParameterSchema() map[string]any {
 // ExtractAndValidate extracts and validates parameters from a CallToolRequest
 // Returns a map of validated parameters or an error if validation fails
 func (ps *ParamSchema) ExtractAndValidate(req mcp.CallToolRequest) (map[string]any, error) {
+	if ps == nil {
+		return nil, fmt.Errorf("parameter schema is nil")
+	}
 	params := make(map[string]any)
 	args, ok := req.Params.Arguments.(map[string]any)
 	if !ok {
@@ -89,6 +99,32 @@ func (ps *ParamSchema) ExtractAndValidate(req mcp.CallToolRequest) (map[string]a
 			if field.Required {
 				return nil, fmt.Errorf("missing required parameter: %s", field.Name)
 			}
+			continue
+		}
+		if val == nil {
+			return nil, fmt.Errorf("parameter '%s' must not be null", field.Name)
+		}
+		if field.Type == reflect.Slice {
+			items, ok := val.([]any)
+			if !ok {
+				if strings, ok := val.([]string); ok {
+					items = make([]any, len(strings))
+					for i, item := range strings {
+						items[i] = item
+					}
+				} else {
+					return nil, fmt.Errorf("parameter '%s' must be an array of strings", field.Name)
+				}
+			}
+			strings := make([]string, len(items))
+			for i, item := range items {
+				str, ok := item.(string)
+				if !ok {
+					return nil, fmt.Errorf("parameter '%s' must be an array of strings", field.Name)
+				}
+				strings[i] = str
+			}
+			params[field.Name] = strings
 			continue
 		}
 		if field.Type == reflect.Bool {
@@ -157,6 +193,7 @@ func GenericToolHandler(handler ToolHandlerFunc, paramSchema ParamSchema) func(c
 			return nil, err
 		}
 		client := newToolClient(token)
+		client.SetRequestContext(ctx)
 		result, err := handler(ctx, client, params)
 		if err != nil {
 			return nil, err
@@ -179,16 +216,16 @@ func AddTools(s *server.MCPServer) {
 			Fields: []ParamField{
 				{Name: "limit", Required: false, Type: reflect.Float64, Description: "Maximum number of projects to return (default 100)"},
 				{Name: "after", Required: false, Type: reflect.String, Description: "Project ID to start after (for pagination)"},
-				{Name: "activeOnly", Required: false, Type: reflect.Bool, Description: "If true, only return active projects"},
+				{Name: "activeOnly", Required: false, Type: reflect.Bool, Description: "If true, only return active projects (default true; archived projects are excluded)"},
 			},
 		}
 		s.AddTool(
 			mcp.NewTool(
 				"list_projects",
-				mcp.WithDescription("Lists all projects for the authenticated user"),
+				mcp.WithDescription("Lists projects for the authenticated user. By default, only active projects are returned; set activeOnly to false to include archived projects."),
 				mcp.WithNumber("limit", mcp.Description("Maximum number of projects to return (default 100)")),
 				mcp.WithString("after", mcp.Description("Project ID to start after (for pagination)")),
-				mcp.WithBoolean("activeOnly", mcp.Description("If true, only return active projects")),
+				mcp.WithBoolean("activeOnly", mcp.Description("If true, only return active projects (default true; archived projects are excluded)")),
 			),
 			GenericToolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -204,13 +241,15 @@ func AddTools(s *server.MCPServer) {
 					} else if ok {
 						after = v
 					}
-					activeOnly := false
-					if v, ok, err := optionalBool(params, "activeOnly"); err != nil {
+					// The API's includeArchived argument is the inverse of activeOnly.
+					// Omission preserves the API's default, which returns active projects only.
+					includeArchived := false
+					if activeOnly, ok, err := optionalBool(params, "activeOnly"); err != nil {
 						return nil, err
 					} else if ok {
-						activeOnly = v
+						includeArchived = !activeOnly
 					}
-					projects, err := client.ListProjects(limit, after, activeOnly)
+					projects, err := client.ListProjects(limit, after, includeArchived)
 					if err != nil {
 						return nil, err
 					}
@@ -672,7 +711,7 @@ func AddTools(s *server.MCPServer) {
 		s.AddTool(
 			mcp.NewTool(
 				"create_project_service_account",
-				mcp.WithDescription("Creates a new service account for a project"),
+				mcp.WithDescription("Creates a new service account for a project. The one-time API key is discarded by this MCP tool and cannot be retrieved later; use the CLI create command with --key-file to save it securely."),
 				mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
 				mcp.WithString("name", mcp.Required(), mcp.Description("Service account name")),
 			),
@@ -776,6 +815,7 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"retrieve_user",
 			mcp.WithDescription("Retrieves details of a specific user by ID"),
+			mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -801,6 +841,7 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"delete_user",
 			mcp.WithDescription("Deletes a user from the organization by ID"),
+			mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -826,6 +867,8 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"modify_user_role",
 			mcp.WithDescription("Modifies a user's role in the organization"),
+			mcp.WithString("userId", mcp.Required(), mcp.Description("User ID")),
+			mcp.WithString("role", mcp.Required(), mcp.Description("New role (e.g., owner, member)")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -896,6 +939,8 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"create_invite",
 			mcp.WithDescription("Creates a new invite for a user to join the organization"),
+			mcp.WithString("email", mcp.Required(), mcp.Description("Email address to invite")),
+			mcp.WithString("role", mcp.Required(), mcp.Description("Role for the invited user (e.g., owner, member)")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -926,6 +971,7 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"retrieve_invite",
 			mcp.WithDescription("Retrieves details of a specific invite by ID"),
+			mcp.WithString("inviteId", mcp.Required(), mcp.Description("Invite ID")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -951,6 +997,7 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"delete_invite",
 			mcp.WithDescription("Deletes a pending invite by ID"),
+			mcp.WithString("inviteId", mcp.Required(), mcp.Description("Invite ID")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -977,7 +1024,8 @@ func AddTools(s *server.MCPServer) {
 		schema := ParamSchema{
 			Fields: []ParamField{
 				{Name: "type", Required: true, Type: reflect.String, Description: "Usage type (completions, embeddings, moderations, images, audio_speeches, audio_transcriptions, vector_stores, code_interpreter, costs)"},
-				{Name: "startTime", Required: false, Type: reflect.String, Description: "Start time (RFC3339)"},
+				{Name: "startTime", Required: false, Type: reflect.String, Description: "Start time (RFC3339; defaults to the last 30 days)"},
+				{Name: "projectIds", Required: false, Type: reflect.Slice, Description: "Project IDs to filter by"},
 				{Name: "endTime", Required: false, Type: reflect.String, Description: "End time (RFC3339)"},
 			},
 		}
@@ -986,8 +1034,9 @@ func AddTools(s *server.MCPServer) {
 				"get_usage",
 				mcp.WithDescription("Retrieves usage statistics for a given type (completions, embeddings, etc.)"),
 				mcp.WithString("type", mcp.Required(), mcp.Description("Usage type (completions, embeddings, moderations, images, audio_speeches, audio_transcriptions, vector_stores, code_interpreter, costs")),
-				mcp.WithString("startTime", mcp.Description("Start time (RFC3339)")),
+				mcp.WithString("startTime", mcp.Description("Start time (RFC3339; defaults to the last 30 days)")),
 				mcp.WithString("endTime", mcp.Description("End time (RFC3339)")),
+				mcp.WithArray("projectIds", mcp.Description("Project IDs to filter by"), mcp.WithStringItems()),
 			),
 			GenericToolHandler(
 				func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -995,11 +1044,16 @@ func AddTools(s *server.MCPServer) {
 					if err != nil {
 						return nil, err
 					}
-					startTime := ""
-					if v, ok, err := optionalString(params, "startTime"); err != nil {
+					startTime, ok, err := optionalString(params, "startTime")
+					if err != nil {
 						return nil, err
-					} else if ok {
-						startTime = v
+					}
+					start := time.Now().AddDate(0, 0, -30)
+					if ok {
+						start, err = time.Parse(time.RFC3339, startTime)
+					}
+					if err != nil {
+						return nil, fmt.Errorf("invalid startTime (expected RFC3339): %w", err)
 					}
 					endTime := ""
 					if v, ok, err := optionalString(params, "endTime"); err != nil {
@@ -1007,12 +1061,19 @@ func AddTools(s *server.MCPServer) {
 					} else if ok {
 						endTime = v
 					}
-					queryParams := map[string]string{}
-					if startTime != "" {
-						queryParams["start_time"] = startTime
-					}
+					queryParams := map[string]string{"start_time": fmt.Sprintf("%d", start.Unix())}
 					if endTime != "" {
-						queryParams["end_time"] = endTime
+						end, err := time.Parse(time.RFC3339, endTime)
+						if err != nil {
+							return nil, fmt.Errorf("invalid endTime (expected RFC3339): %w", err)
+						}
+						if end.Unix() <= start.Unix() {
+							return nil, fmt.Errorf("endTime must be after startTime")
+						}
+						queryParams["end_time"] = fmt.Sprintf("%d", end.Unix())
+					}
+					if projectIDs, ok := params["projectIds"].([]string); ok && len(projectIDs) > 0 {
+						queryParams["project_ids"] = strings.Join(projectIDs, ",")
 					}
 					switch typeStr {
 					case "completions":
@@ -1082,6 +1143,8 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"retrieve_project_api_key",
 			mcp.WithDescription("Retrieves a specific API key from a project by ID"),
+			mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
+			mcp.WithString("apiKeyId", mcp.Required(), mcp.Description("API Key ID")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {
@@ -1112,6 +1175,8 @@ func AddTools(s *server.MCPServer) {
 		mcp.NewTool(
 			"retrieve_project_service_account",
 			mcp.WithDescription("Retrieves a specific service account from a project by ID"),
+			mcp.WithString("projectId", mcp.Required(), mcp.Description("Project ID")),
+			mcp.WithString("serviceAccountId", mcp.Required(), mcp.Description("Service Account ID")),
 		),
 		GenericToolHandler(
 			func(ctx context.Context, client *openaiorgs.Client, params map[string]any) (any, error) {

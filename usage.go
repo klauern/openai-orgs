@@ -3,7 +3,9 @@ package openaiorgs
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
+	"mime"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -206,8 +208,44 @@ type CompletionsUsageResult struct {
 	// Model identifies which model was used.
 	Model string `json:"model"`
 
-	// Batch contains information about batch processing, if applicable.
+	// Batch indicates whether the usage came from batch processing, when grouped by batch.
 	Batch any `json:"batch"`
+
+	// ServiceTier is the service tier when usage is grouped by service tier.
+	ServiceTier *string `json:"service_tier"`
+
+	// APISource is the attributed source when usage is grouped by API source.
+	APISource *string `json:"api_source"`
+
+	// CompletionWindow is the batch completion window when available.
+	CompletionWindow *string `json:"completion_window"`
+
+	// InputCacheWriteTokens counts input tokens written to cache across retention periods.
+	InputCacheWriteTokens int `json:"input_cache_write_tokens"`
+
+	// InputCacheWrite30mTokens counts input tokens written to cache for 30 minutes; older responses may omit or null it.
+	InputCacheWrite30mTokens *int `json:"input_cache_write_30m_tokens"`
+
+	// InputCacheWrite12hTokens counts input tokens written to cache for 12 hours.
+	InputCacheWrite12hTokens int `json:"input_cache_write_12h_tokens"`
+
+	// InputUncachedTokens counts uncached input tokens excluding cache-write tokens.
+	InputUncachedTokens int `json:"input_uncached_tokens"`
+
+	// InputTextTokens counts uncached input text tokens, excluding cache-write tokens.
+	InputTextTokens int `json:"input_text_tokens"`
+	// OutputTextTokens counts output text tokens.
+	OutputTextTokens int `json:"output_text_tokens"`
+	// InputCachedTextTokens counts cached input text tokens.
+	InputCachedTextTokens int `json:"input_cached_text_tokens"`
+	// InputCachedAudioTokens counts cached input audio tokens.
+	InputCachedAudioTokens int `json:"input_cached_audio_tokens"`
+	// InputImageTokens counts uncached input image tokens.
+	InputImageTokens int `json:"input_image_tokens"`
+	// InputCachedImageTokens counts cached input image tokens.
+	InputCachedImageTokens int `json:"input_cached_image_tokens"`
+	// OutputImageTokens counts output image tokens.
+	OutputImageTokens int `json:"output_image_tokens"`
 }
 
 // EmbeddingsUsageResponse represents the response from the embeddings usage endpoint.
@@ -777,6 +815,38 @@ func (ur *UsageRecord) String() string {
 		ur.ID, ur.Type, ur.Cost, ur.ProjectID, userInfo, ur.Timestamp.Format(time.RFC3339))
 }
 
+// usageQuery keeps the public map API while encoding comma-separated
+// project IDs as separate query values for the Admin usage endpoints.
+func usageQuery(params map[string]string) url.Values {
+	values := make(url.Values, len(params))
+	for key, value := range params {
+		switch key {
+		case "project_ids", "project_ids[]":
+			for _, id := range strings.Split(value, ",") {
+				values.Add("project_ids[]", strings.TrimSpace(id))
+			}
+		default:
+			values.Set(key, value)
+		}
+	}
+	return values
+}
+
+// decodeUsageResponse validates the response media type and decodes a usage response.
+// It deliberately excludes response bodies from errors to avoid disclosing API data.
+func decodeUsageResponse[T any](contentType string, body []byte) (*T, error) {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil || mediaType != "application/json" {
+		return nil, fmt.Errorf("expected Content-Type \"application/json\", got %q", contentType)
+	}
+
+	var result T
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, fmt.Errorf("error unmarshaling response: %v", err)
+	}
+	return &result, nil
+}
+
 // GetCompletionsUsage retrieves usage statistics for text completion API calls.
 // The response includes token counts, request counts, and other metrics aggregated
 // by time buckets.
@@ -787,42 +857,25 @@ func (ur *UsageRecord) String() string {
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
-//   - user_id: Filter by specific user
-//   - api_key_id: Filter by specific API key
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
+//   - user_ids[]: Filter by a user
+//   - api_key_ids[]: Filter by an API key
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetCompletionsUsage(queryParams map[string]string) (*CompletionsUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageCompletionsEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
-	contentType := resp.Header().Get("Content-Type")
-	if contentType != "application/json" {
-		return nil, fmt.Errorf("expected Content-Type \"application/json\", got %q", contentType)
-	}
-
-	var completionsResp CompletionsUsageResponse
-	err = json.Unmarshal(resp.Body(), &completionsResp)
-	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
-	}
-
-	return &completionsResp, nil
+	return decodeUsageResponse[CompletionsUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
 }
 
 // GetEmbeddingsUsage retrieves usage statistics for text embedding API calls.
@@ -835,42 +888,25 @@ func (c *Client) GetCompletionsUsage(queryParams map[string]string) (*Completion
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
-//   - user_id: Filter by specific user
-//   - api_key_id: Filter by specific API key
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
+//   - user_ids[]: Filter by a user
+//   - api_key_ids[]: Filter by an API key
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetEmbeddingsUsage(queryParams map[string]string) (*EmbeddingsUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageEmbeddingsEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
-	contentType := resp.Header().Get("Content-Type")
-	if contentType != "application/json" {
-		return nil, fmt.Errorf("expected Content-Type \"application/json\", got %q", contentType)
-	}
-
-	var embeddingsResp EmbeddingsUsageResponse
-	err = json.Unmarshal(resp.Body(), &embeddingsResp)
-	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
-	}
-
-	return &embeddingsResp, nil
+	return decodeUsageResponse[EmbeddingsUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
 }
 
 // GetModerationsUsage retrieves usage statistics for content moderation API calls.
@@ -883,42 +919,25 @@ func (c *Client) GetEmbeddingsUsage(queryParams map[string]string) (*EmbeddingsU
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
-//   - user_id: Filter by specific user
-//   - api_key_id: Filter by specific API key
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
+//   - user_ids[]: Filter by a user
+//   - api_key_ids[]: Filter by an API key
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetModerationsUsage(queryParams map[string]string) (*ModerationsUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageModerationsEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
-	contentType := resp.Header().Get("Content-Type")
-	if contentType != "application/json" {
-		return nil, fmt.Errorf("expected Content-Type \"application/json\", got %q", contentType)
-	}
-
-	var moderationsResp ModerationsUsageResponse
-	err = json.Unmarshal(resp.Body(), &moderationsResp)
-	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
-	}
-
-	return &moderationsResp, nil
+	return decodeUsageResponse[ModerationsUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
 }
 
 // GetImagesUsage retrieves usage statistics for image generation API calls.
@@ -931,42 +950,25 @@ func (c *Client) GetModerationsUsage(queryParams map[string]string) (*Moderation
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
-//   - user_id: Filter by specific user
-//   - api_key_id: Filter by specific API key
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
+//   - user_ids[]: Filter by a user
+//   - api_key_ids[]: Filter by an API key
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetImagesUsage(queryParams map[string]string) (*ImagesUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageImagesEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
-	contentType := resp.Header().Get("Content-Type")
-	if contentType != "application/json" {
-		return nil, fmt.Errorf("expected Content-Type \"application/json\", got %q", contentType)
-	}
-
-	var imagesResp ImagesUsageResponse
-	err = json.Unmarshal(resp.Body(), &imagesResp)
-	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
-	}
-
-	return &imagesResp, nil
+	return decodeUsageResponse[ImagesUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
 }
 
 // GetAudioSpeechesUsage retrieves usage statistics for text-to-speech API calls.
@@ -979,42 +981,25 @@ func (c *Client) GetImagesUsage(queryParams map[string]string) (*ImagesUsageResp
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
-//   - user_id: Filter by specific user
-//   - api_key_id: Filter by specific API key
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
+//   - user_ids[]: Filter by a user
+//   - api_key_ids[]: Filter by an API key
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetAudioSpeechesUsage(queryParams map[string]string) (*AudioSpeechesUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageAudioSpeechesEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
-	contentType := resp.Header().Get("Content-Type")
-	if contentType != "application/json" {
-		return nil, fmt.Errorf("expected Content-Type \"application/json\", got %q", contentType)
-	}
-
-	var audioSpeechesResp AudioSpeechesUsageResponse
-	err = json.Unmarshal(resp.Body(), &audioSpeechesResp)
-	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
-	}
-
-	return &audioSpeechesResp, nil
+	return decodeUsageResponse[AudioSpeechesUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
 }
 
 // GetAudioTranscriptionsUsage retrieves usage statistics for speech-to-text API calls.
@@ -1027,42 +1012,25 @@ func (c *Client) GetAudioSpeechesUsage(queryParams map[string]string) (*AudioSpe
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
-//   - user_id: Filter by specific user
-//   - api_key_id: Filter by specific API key
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
+//   - user_ids[]: Filter by a user
+//   - api_key_ids[]: Filter by an API key
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetAudioTranscriptionsUsage(queryParams map[string]string) (*AudioTranscriptionsUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageAudioTranscriptionsEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
-	contentType := resp.Header().Get("Content-Type")
-	if contentType != "application/json" {
-		return nil, fmt.Errorf("expected Content-Type \"application/json\", got %q", contentType)
-	}
-
-	var audioTranscriptionsResp AudioTranscriptionsUsageResponse
-	err = json.Unmarshal(resp.Body(), &audioTranscriptionsResp)
-	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
-	}
-
-	return &audioTranscriptionsResp, nil
+	return decodeUsageResponse[AudioTranscriptionsUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
 }
 
 // GetVectorStoresUsage retrieves usage statistics for vector storage operations.
@@ -1075,40 +1043,23 @@ func (c *Client) GetAudioTranscriptionsUsage(queryParams map[string]string) (*Au
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetVectorStoresUsage(queryParams map[string]string) (*VectorStoresUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageVectorStoresEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
-	contentType := resp.Header().Get("Content-Type")
-	if contentType != "application/json" {
-		return nil, fmt.Errorf("expected Content-Type \"application/json\", got %q", contentType)
-	}
-
-	var vectorStoresResp VectorStoresUsageResponse
-	err = json.Unmarshal(resp.Body(), &vectorStoresResp)
-	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
-	}
-
-	return &vectorStoresResp, nil
+	return decodeUsageResponse[VectorStoresUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
 }
 
 // GetCodeInterpreterUsage retrieves usage statistics for code interpreter sessions.
@@ -1121,40 +1072,23 @@ func (c *Client) GetVectorStoresUsage(queryParams map[string]string) (*VectorSto
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
 //
 // Returns the usage statistics or an error if the request fails.
 func (c *Client) GetCodeInterpreterUsage(queryParams map[string]string) (*CodeInterpreterUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageCodeInterpreterEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
-	contentType := resp.Header().Get("Content-Type")
-	if contentType != "application/json" {
-		return nil, fmt.Errorf("expected Content-Type \"application/json\", got %q", contentType)
-	}
-
-	var codeInterpreterResp CodeInterpreterUsageResponse
-	err = json.Unmarshal(resp.Body(), &codeInterpreterResp)
-	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
-	}
-
-	return &codeInterpreterResp, nil
+	return decodeUsageResponse[CodeInterpreterUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
 }
 
 // GetCostsUsage retrieves billing cost statistics across all services.
@@ -1167,38 +1101,21 @@ func (c *Client) GetCodeInterpreterUsage(queryParams map[string]string) (*CodeIn
 //   - start_time: Start of the time range (Unix timestamp)
 //   - end_time: End of the time range (Unix timestamp)
 //   - limit: Maximum number of buckets to return
-//   - after: Pagination token for the next page
-//   - project_id: Filter by specific project
+//   - page: Cursor from the previous response's next_page
+//   - project_ids: Comma-separated project IDs
 //
 // Returns the cost statistics or an error if the request fails.
 func (c *Client) GetCostsUsage(queryParams map[string]string) (*CostsUsageResponse, error) {
-	// Create a copy of the query parameters to avoid modifying the original
-	params := make(map[string]string)
-	if queryParams != nil {
-		maps.Copy(params, queryParams)
-	}
-
 	resp, err := c.client.R().
-		SetQueryParams(params).
+		SetQueryParamsFromValues(usageQuery(queryParams)).
 		Get(usageCostsEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("error making GET request: %v", err)
 	}
 
 	if resp.IsError() {
-		return nil, fmt.Errorf("API request failed with status code %d: %s", resp.StatusCode(), string(resp.Body()))
+		return nil, apiError(resp)
 	}
 
-	contentType := resp.Header().Get("Content-Type")
-	if contentType != "application/json" {
-		return nil, fmt.Errorf("expected Content-Type \"application/json\", got %q", contentType)
-	}
-
-	var costsResp CostsUsageResponse
-	err = json.Unmarshal(resp.Body(), &costsResp)
-	if err != nil {
-		return nil, fmt.Errorf("error unmarshaling response: %v", err)
-	}
-
-	return &costsResp, nil
+	return decodeUsageResponse[CostsUsageResponse](resp.Header().Get("Content-Type"), resp.Body())
 }

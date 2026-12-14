@@ -181,6 +181,28 @@ func TestRetrieveProjectAPIKeyCommand(t *testing.T) {
 	}
 }
 
+func TestRetrieveProjectAPIKeyJSONCommand(t *testing.T) {
+	h := newCmdTestHelper(t)
+	defer h.cleanup()
+
+	key := createMockProjectApiKey("key_1", "My API Key")
+	h.mockResponse("GET", "/organization/projects/proj_123/api_keys/key_1", 200, key)
+
+	output := captureOutput(func() {
+		if err := h.runCmd(ProjectAPIKeysCommand(), []string{"--output", "json", "project-api-keys", "retrieve", "--project-id", "proj_123", "--id", "key_1"}); err != nil {
+			t.Errorf("runCmd() error = %v", err)
+		}
+	})
+
+	var result map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &result); err != nil {
+		t.Fatalf("Expected valid JSON output, got %q: %v", output, err)
+	}
+	if result["id"] != "key_1" {
+		t.Errorf("Expected JSON output id key_1, got %v", result["id"])
+	}
+}
+
 func TestDeleteProjectAPIKeyCommand(t *testing.T) {
 	tests := []struct {
 		name         string

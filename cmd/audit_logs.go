@@ -32,6 +32,7 @@ func AuditLogsCommand() *cli.Command {
 				Name:    "output",
 				Aliases: []string{"o"},
 				Usage:   "Output format (pretty, json, jsonl)",
+				Action:  ValidateOutputFormat,
 				Value:   "pretty",
 			},
 			&cli.BoolFlag{
