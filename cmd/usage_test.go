@@ -43,9 +43,9 @@ func TestOutputCompletionsUsageJSON(t *testing.T) {
 	response := createTestCompletionsResponse(bucket)
 
 	output := captureOutput(func() {
-		err := outputCompletionsUsageJSON(response, false)
+		err := outputCompletionsUsageResponse(response, "json", false)
 		if err != nil {
-			t.Errorf("outputCompletionsUsageJSON() error = %v", err)
+			t.Errorf("outputCompletionsUsageResponse(%q) error = %v", "json", err)
 		}
 	})
 
@@ -70,9 +70,9 @@ func TestOutputCompletionsUsagePretty(t *testing.T) {
 		response := createTestCompletionsResponse(bucket)
 
 		output := captureOutput(func() {
-			err := outputCompletionsUsagePretty(response, false)
+			err := outputCompletionsUsageResponse(response, "pretty", false)
 			if err != nil {
-				t.Errorf("outputCompletionsUsagePretty() error = %v", err)
+				t.Errorf("outputCompletionsUsageResponse(%q) error = %v", "pretty", err)
 			}
 		})
 
@@ -113,9 +113,9 @@ func TestOutputCompletionsUsagePretty(t *testing.T) {
 		}
 
 		output := captureOutput(func() {
-			err := outputCompletionsUsagePretty(response, true)
+			err := outputCompletionsUsageResponse(response, "pretty", true)
 			if err != nil {
-				t.Errorf("outputCompletionsUsagePretty() error = %v", err)
+				t.Errorf("outputCompletionsUsageResponse(%q) error = %v", "pretty", err)
 			}
 		})
 
@@ -141,9 +141,9 @@ func TestOutputCompletionsUsageJSONL(t *testing.T) {
 		response := createTestCompletionsResponse(bucket)
 
 		output := captureOutput(func() {
-			err := outputCompletionsUsageJSONL(response, false)
+			err := outputCompletionsUsageResponse(response, "jsonl", false)
 			if err != nil {
-				t.Errorf("outputCompletionsUsageJSONL() error = %v", err)
+				t.Errorf("outputCompletionsUsageResponse(%q) error = %v", "jsonl", err)
 			}
 		})
 
@@ -165,9 +165,9 @@ func TestOutputCompletionsUsageJSONL(t *testing.T) {
 		response := createTestCompletionsResponse(bucket)
 
 		output := captureOutput(func() {
-			err := outputCompletionsUsageJSONL(response, true)
+			err := outputCompletionsUsageResponse(response, "jsonl", true)
 			if err != nil {
-				t.Errorf("outputCompletionsUsageJSONL() error = %v", err)
+				t.Errorf("outputCompletionsUsageResponse(%q) error = %v", "jsonl", err)
 			}
 		})
 
@@ -287,9 +287,9 @@ func TestEmptyUsageResponse(t *testing.T) {
 
 	t.Run("json empty", func(t *testing.T) {
 		output := captureOutput(func() {
-			err := outputCompletionsUsageJSON(response, false)
+			err := outputCompletionsUsageResponse(response, "json", false)
 			if err != nil {
-				t.Errorf("outputCompletionsUsageJSON() error = %v", err)
+				t.Errorf("outputCompletionsUsageResponse(%q) error = %v", "json", err)
 			}
 		})
 		if !strings.Contains(output, `"data"`) {
@@ -299,9 +299,9 @@ func TestEmptyUsageResponse(t *testing.T) {
 
 	t.Run("pretty empty", func(t *testing.T) {
 		output := captureOutput(func() {
-			err := outputCompletionsUsagePretty(response, false)
+			err := outputCompletionsUsageResponse(response, "pretty", false)
 			if err != nil {
-				t.Errorf("outputCompletionsUsagePretty() error = %v", err)
+				t.Errorf("outputCompletionsUsageResponse(%q) error = %v", "pretty", err)
 			}
 		})
 		if !strings.Contains(output, "Total records: 0") {
@@ -338,9 +338,9 @@ func TestCostsUsageOutput(t *testing.T) {
 
 	t.Run("pretty", func(t *testing.T) {
 		output := captureOutput(func() {
-			err := outputCostsUsagePretty(costsResponse, false)
+			err := outputCostsUsageResponse(costsResponse, "pretty", false)
 			if err != nil {
-				t.Errorf("outputCostsUsagePretty() error = %v", err)
+				t.Errorf("outputCostsUsageResponse(%q) error = %v", "pretty", err)
 			}
 		})
 
@@ -354,9 +354,9 @@ func TestCostsUsageOutput(t *testing.T) {
 
 	t.Run("json", func(t *testing.T) {
 		output := captureOutput(func() {
-			err := outputCostsUsageJSON(costsResponse, false)
+			err := outputCostsUsageResponse(costsResponse, "json", false)
 			if err != nil {
-				t.Errorf("outputCostsUsageJSON() error = %v", err)
+				t.Errorf("outputCostsUsageResponse(%q) error = %v", "json", err)
 			}
 		})
 
@@ -392,9 +392,9 @@ func TestEmbeddingsUsageOutput(t *testing.T) {
 	}
 
 	output := captureOutput(func() {
-		err := outputEmbeddingsUsagePretty(response, false)
+		err := outputEmbeddingsUsageResponse(response, "pretty", false)
 		if err != nil {
-			t.Errorf("outputEmbeddingsUsagePretty() error = %v", err)
+			t.Errorf("outputEmbeddingsUsageResponse(%q) error = %v", "pretty", err)
 		}
 	})
 
@@ -431,9 +431,9 @@ func TestImagesUsageOutput(t *testing.T) {
 	}
 
 	output := captureOutput(func() {
-		err := outputImagesUsagePretty(response, false)
+		err := outputImagesUsageResponse(response, "pretty", false)
 		if err != nil {
-			t.Errorf("outputImagesUsagePretty() error = %v", err)
+			t.Errorf("outputImagesUsageResponse(%q) error = %v", "pretty", err)
 		}
 	})
 
