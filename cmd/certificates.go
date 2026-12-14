@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/urfave/cli/v3"
+
+	openaiorgs "github.com/klauern/openai-orgs"
 )
 
 func CertificatesCommand() *cli.Command {
@@ -74,9 +76,8 @@ func uploadCertificateCommand() *cli.Command {
 		Flags: []cli.Flag{
 			nameFlag,
 			&cli.StringFlag{
-				Name:     "content",
-				Usage:    "PEM-encoded certificate content",
-				Required: true,
+				Name:  "content",
+				Usage: "PEM-encoded certificate content (provide exactly one of --content or --content-file)",
 			},
 			&cli.StringFlag{
 				Name:  "content-file",
@@ -233,6 +234,27 @@ func splitCommaSeparatedIDs(certificateIDs []string) []string {
 	return allIDs
 }
 
+func validateCertificateActivation(response *openaiorgs.CertificateActivationResponse, certificateIDs []string, active bool) error {
+	if response == nil || len(response.Data) != len(certificateIDs) {
+		return fmt.Errorf("certificate activation response did not confirm the requested certificate states")
+	}
+
+	states := make(map[string]bool, len(response.Data))
+	for _, certificate := range response.Data {
+		if certificate.Active == nil {
+			return fmt.Errorf("certificate activation response omitted active state for %s", certificate.ID)
+		}
+		states[certificate.ID] = *certificate.Active
+	}
+	for _, id := range certificateIDs {
+		state, ok := states[id]
+		if !ok || state != active {
+			return fmt.Errorf("certificate activation response did not confirm certificate %s active=%t", id, active)
+		}
+	}
+	return nil
+}
+
 // Action handlers
 
 func listOrgCertificates(ctx context.Context, cmd *cli.Command) error {
@@ -364,11 +386,10 @@ func deleteCertificate(ctx context.Context, cmd *cli.Command) error {
 		return wrapError("delete certificate", err)
 	}
 
-	if response.Deleted {
-		fmt.Printf("Certificate %s deleted successfully\n", response.ID)
-	} else {
-		fmt.Printf("Failed to delete certificate %s\n", response.ID)
+	if response == nil || response.Object != "certificate.deleted" || response.ID != id || !response.Deleted {
+		return fmt.Errorf("delete certificate response did not confirm deletion of %s", id)
 	}
+	fmt.Printf("Certificate %s deleted successfully\n", response.ID)
 	return nil
 }
 
@@ -381,17 +402,19 @@ func activateOrgCertificates(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	allIDs := splitCommaSeparatedIDs(certificateIDs)
+	if len(allIDs) == 0 {
+		return fmt.Errorf("at least one certificate ID must be provided")
+	}
 
 	response, err := client.ActivateOrganizationCertificates(allIDs)
 	if err != nil {
 		return wrapError("activate certificates", err)
 	}
 
-	if response.Success {
-		fmt.Printf("Successfully activated %d certificates\n", len(allIDs))
-	} else {
-		fmt.Printf("Failed to activate certificates\n")
+	if err := validateCertificateActivation(response, allIDs, true); err != nil {
+		return err
 	}
+	fmt.Printf("Successfully activated %d certificates\n", len(allIDs))
 	return nil
 }
 
@@ -404,17 +427,19 @@ func deactivateOrgCertificates(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	allIDs := splitCommaSeparatedIDs(certificateIDs)
+	if len(allIDs) == 0 {
+		return fmt.Errorf("at least one certificate ID must be provided")
+	}
 
 	response, err := client.DeactivateOrganizationCertificates(allIDs)
 	if err != nil {
 		return wrapError("deactivate certificates", err)
 	}
 
-	if response.Success {
-		fmt.Printf("Successfully deactivated %d certificates\n", len(allIDs))
-	} else {
-		fmt.Printf("Failed to deactivate certificates\n")
+	if err := validateCertificateActivation(response, allIDs, false); err != nil {
+		return err
 	}
+	fmt.Printf("Successfully deactivated %d certificates\n", len(allIDs))
 	return nil
 }
 
@@ -468,17 +493,19 @@ func activateProjectCertificates(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	allIDs := splitCommaSeparatedIDs(certificateIDs)
+	if len(allIDs) == 0 {
+		return fmt.Errorf("at least one certificate ID must be provided")
+	}
 
 	response, err := client.ActivateProjectCertificates(projectID, allIDs)
 	if err != nil {
 		return wrapError("activate project certificates", err)
 	}
 
-	if response.Success {
-		fmt.Printf("Successfully activated %d certificates for project %s\n", len(allIDs), projectID)
-	} else {
-		fmt.Printf("Failed to activate certificates for project %s\n", projectID)
+	if err := validateCertificateActivation(response, allIDs, true); err != nil {
+		return err
 	}
+	fmt.Printf("Successfully activated %d certificates for project %s\n", len(allIDs), projectID)
 	return nil
 }
 
@@ -492,16 +519,18 @@ func deactivateProjectCertificates(ctx context.Context, cmd *cli.Command) error 
 	}
 
 	allIDs := splitCommaSeparatedIDs(certificateIDs)
+	if len(allIDs) == 0 {
+		return fmt.Errorf("at least one certificate ID must be provided")
+	}
 
 	response, err := client.DeactivateProjectCertificates(projectID, allIDs)
 	if err != nil {
 		return wrapError("deactivate project certificates", err)
 	}
 
-	if response.Success {
-		fmt.Printf("Successfully deactivated %d certificates for project %s\n", len(allIDs), projectID)
-	} else {
-		fmt.Printf("Failed to deactivate certificates for project %s\n", projectID)
+	if err := validateCertificateActivation(response, allIDs, false); err != nil {
+		return err
 	}
+	fmt.Printf("Successfully deactivated %d certificates for project %s\n", len(allIDs), projectID)
 	return nil
 }

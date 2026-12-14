@@ -210,9 +210,8 @@ func TestDeleteCertificate(t *testing.T) {
 
 	// Mock response data
 	mockResponse := CertificateDeletedResponse{
-		Object:  "certificate.deleted",
-		ID:      "cert_123",
-		Deleted: true,
+		Object: "certificate.deleted",
+		ID:     "cert_123",
 	}
 
 	// Register mock response
@@ -228,8 +227,11 @@ func TestDeleteCertificate(t *testing.T) {
 	if mockResponse.ID != response.ID {
 		t.Errorf("Expected ID %s, got %s", mockResponse.ID, response.ID)
 	}
-	if mockResponse.Deleted != response.Deleted {
-		t.Errorf("Expected Deleted %v, got %v", mockResponse.Deleted, response.Deleted)
+	if mockResponse.Object != response.Object {
+		t.Errorf("Expected Object %s, got %s", mockResponse.Object, response.Object)
+	}
+	if !response.Deleted {
+		t.Error("expected deletion to be confirmed from object and ID")
 	}
 }
 
@@ -237,10 +239,10 @@ func TestActivateOrganizationCertificates(t *testing.T) {
 	h := newTestHelper(t)
 	defer h.cleanup()
 
-	// Mock response data
+	active := true
 	mockResponse := CertificateActivationResponse{
-		Object:  "certificate.activation",
-		Success: true,
+		Object: "organization.certificate.activation",
+		Data:   []Certificate{{ID: "cert_123", Active: &active}, {ID: "cert_456", Active: &active}},
 	}
 
 	// Register mock response
@@ -248,13 +250,16 @@ func TestActivateOrganizationCertificates(t *testing.T) {
 
 	// Make the API call
 	response, err := h.client.ActivateOrganizationCertificates([]string{"cert_123", "cert_456"})
-	// Assert results
 	if err != nil {
-		t.Errorf("Expected no error, got %v", err)
-		return
+		t.Fatalf("Expected no error, got %v", err)
 	}
-	if mockResponse.Success != response.Success {
-		t.Errorf("Expected Success %v, got %v", mockResponse.Success, response.Success)
+	if len(response.Data) != 2 || response.Data[0].ID != "cert_123" || response.Data[1].ID != "cert_456" {
+		t.Fatalf("unexpected activated certificates: %#v", response.Data)
+	}
+	for _, certificate := range response.Data {
+		if certificate.Active == nil || !*certificate.Active {
+			t.Errorf("certificate %s active = %v, want true", certificate.ID, certificate.Active)
+		}
 	}
 }
 
@@ -262,10 +267,10 @@ func TestDeactivateOrganizationCertificates(t *testing.T) {
 	h := newTestHelper(t)
 	defer h.cleanup()
 
-	// Mock response data
+	active := false
 	mockResponse := CertificateActivationResponse{
-		Object:  "certificate.activation",
-		Success: true,
+		Object: "organization.certificate.deactivation",
+		Data:   []Certificate{{ID: "cert_123", Active: &active}, {ID: "cert_456", Active: &active}},
 	}
 
 	// Register mock response
@@ -273,13 +278,16 @@ func TestDeactivateOrganizationCertificates(t *testing.T) {
 
 	// Make the API call
 	response, err := h.client.DeactivateOrganizationCertificates([]string{"cert_123", "cert_456"})
-	// Assert results
 	if err != nil {
-		t.Errorf("Expected no error, got %v", err)
-		return
+		t.Fatalf("Expected no error, got %v", err)
 	}
-	if mockResponse.Success != response.Success {
-		t.Errorf("Expected Success %v, got %v", mockResponse.Success, response.Success)
+	if len(response.Data) != 2 || response.Data[0].ID != "cert_123" || response.Data[1].ID != "cert_456" {
+		t.Fatalf("unexpected deactivated certificates: %#v", response.Data)
+	}
+	for _, certificate := range response.Data {
+		if certificate.Active == nil || *certificate.Active {
+			t.Errorf("certificate %s active = %v, want false", certificate.ID, certificate.Active)
+		}
 	}
 }
 
@@ -337,10 +345,10 @@ func TestActivateProjectCertificates(t *testing.T) {
 	h := newTestHelper(t)
 	defer h.cleanup()
 
-	// Mock response data
+	active := true
 	mockResponse := CertificateActivationResponse{
-		Object:  "certificate.activation",
-		Success: true,
+		Object: "organization.project.certificate.activation",
+		Data:   []Certificate{{ID: "cert_123", Active: &active}, {ID: "cert_456", Active: &active}},
 	}
 
 	// Register mock response
@@ -348,13 +356,16 @@ func TestActivateProjectCertificates(t *testing.T) {
 
 	// Make the API call
 	response, err := h.client.ActivateProjectCertificates("proj_123", []string{"cert_123", "cert_456"})
-	// Assert results
 	if err != nil {
-		t.Errorf("Expected no error, got %v", err)
-		return
+		t.Fatalf("Expected no error, got %v", err)
 	}
-	if mockResponse.Success != response.Success {
-		t.Errorf("Expected Success %v, got %v", mockResponse.Success, response.Success)
+	if len(response.Data) != 2 || response.Data[0].ID != "cert_123" || response.Data[1].ID != "cert_456" {
+		t.Fatalf("unexpected activated certificates: %#v", response.Data)
+	}
+	for _, certificate := range response.Data {
+		if certificate.Active == nil || !*certificate.Active {
+			t.Errorf("certificate %s active = %v, want true", certificate.ID, certificate.Active)
+		}
 	}
 }
 
@@ -362,10 +373,10 @@ func TestDeactivateProjectCertificates(t *testing.T) {
 	h := newTestHelper(t)
 	defer h.cleanup()
 
-	// Mock response data
+	active := false
 	mockResponse := CertificateActivationResponse{
-		Object:  "certificate.activation",
-		Success: true,
+		Object: "organization.project.certificate.deactivation",
+		Data:   []Certificate{{ID: "cert_123", Active: &active}, {ID: "cert_456", Active: &active}},
 	}
 
 	// Register mock response
@@ -373,12 +384,15 @@ func TestDeactivateProjectCertificates(t *testing.T) {
 
 	// Make the API call
 	response, err := h.client.DeactivateProjectCertificates("proj_123", []string{"cert_123", "cert_456"})
-	// Assert results
 	if err != nil {
-		t.Errorf("Expected no error, got %v", err)
-		return
+		t.Fatalf("Expected no error, got %v", err)
 	}
-	if mockResponse.Success != response.Success {
-		t.Errorf("Expected Success %v, got %v", mockResponse.Success, response.Success)
+	if len(response.Data) != 2 || response.Data[0].ID != "cert_123" || response.Data[1].ID != "cert_456" {
+		t.Fatalf("unexpected deactivated certificates: %#v", response.Data)
+	}
+	for _, certificate := range response.Data {
+		if certificate.Active == nil || *certificate.Active {
+			t.Errorf("certificate %s active = %v, want false", certificate.ID, certificate.Active)
+		}
 	}
 }

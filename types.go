@@ -144,12 +144,14 @@ type CertificateDetails struct {
 	Content *string `json:"content,omitempty"`
 }
 
-// CertificateActivationResponse represents the response from bulk certificate activation/deactivation operations.
+// CertificateActivationResponse represents the certificates returned from a bulk activation/deactivation operation.
 type CertificateActivationResponse struct {
 	// Object identifies the type of this response.
 	Object string `json:"object"`
-	// Success indicates whether the bulk operation completed successfully.
-	Success bool `json:"success"`
+	// Data contains each certificate's resulting state.
+	Data []Certificate `json:"data"`
+	// Success is retained for compatibility with older API responses. Current API responses use Data.
+	Success bool `json:"success,omitempty"`
 }
 
 // CertificateDeletedResponse represents the response from certificate deletion operations.
@@ -159,7 +161,8 @@ type CertificateDeletedResponse struct {
 	// ID is the identifier of the deleted certificate.
 	ID string `json:"id"`
 	// Deleted indicates whether the certificate was successfully deleted.
-	Deleted bool `json:"deleted"`
+	// The current API confirms deletion with the object and ID rather than this field.
+	Deleted bool `json:"deleted,omitempty"`
 }
 
 // String returns a human-readable string representation of the Certificate.
