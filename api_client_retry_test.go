@@ -2,6 +2,7 @@ package openaiorgs
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net/http"
@@ -43,6 +44,27 @@ func TestSafeMethodRetriesStatusResponses(t *testing.T) {
 	}
 }
 
+func TestHEADRetriesTransientStatusResponses(t *testing.T) {
+	var count atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if count.Add(1) < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer srv.Close()
+
+	resp, err := retryTestClient(srv.URL).client.R().Head("/")
+	if err != nil {
+		t.Fatalf("HEAD after transient responses: %v", err)
+	}
+	if resp.StatusCode() != http.StatusOK {
+		t.Fatalf("HEAD status = %d, want %d", resp.StatusCode(), http.StatusOK)
+	}
+	if got := count.Load(); got != 3 {
+		t.Fatalf("HEAD request count = %d, want 3", got)
+	}
+}
+
 func TestSetRetryCountZeroDisablesRetries(t *testing.T) {
 	var count atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -79,6 +101,29 @@ func TestUnsafeMethodsAreNotRetried(t *testing.T) {
 				t.Fatalf("%s request count = %d, want 1", method, got)
 			}
 		})
+	}
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func TestGETDoesNotRetryWrappedCertificateVerificationFailure(t *testing.T) {
+	var count atomic.Int32
+	client := retryTestClient("https://example.invalid")
+	client.client.GetClient().Transport = roundTripperFunc(func(_ *http.Request) (*http.Response, error) {
+		count.Add(1)
+		return nil, fmt.Errorf("transport wrapper: %w", &tls.CertificateVerificationError{Err: errors.New("untrusted certificate")})
+	})
+
+	_, err := Get[map[string]any](client.client, "/", nil)
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); !ok {
+		t.Fatalf("expected certificate verification failure, got %v", err)
+	}
+	if got := count.Load(); got != 1 {
+		t.Fatalf("GET request count = %d, want 1", got)
 	}
 }
 

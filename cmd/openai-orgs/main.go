@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"strings"
 
 	"github.com/klauern/openai-orgs/cmd"
@@ -14,6 +15,9 @@ import (
 var Version = "dev"
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
 	app := &cli.Command{
 		Name:    "openai-orgs",
 		Usage:   "CLI for OpenAI Platform Management API",
@@ -53,7 +57,7 @@ func main() {
 		},
 	}
 
-	if err := app.Run(context.Background(), os.Args); err != nil {
+	if err := app.Run(ctx, os.Args); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -2,7 +2,9 @@ package openaiorgs
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -46,7 +48,8 @@ func withLowRateLimits(client *resty.Client) *resty.Client {
 				return false
 			}
 			if err != nil && response.RawResponse == nil {
-				return true
+				_, isCertificateVerificationError := errors.AsType[*tls.CertificateVerificationError](err)
+				return !isCertificateVerificationError
 			}
 			return response.StatusCode() >= 500 || response.StatusCode() == http.StatusTooManyRequests
 		})

@@ -129,8 +129,7 @@ func createAdminAPIKey(ctx context.Context, cmd *cli.Command) error {
 	}
 	options := openaiorgs.AdminAPIKeyCreateOptions{}
 	if cmd.IsSet("expires-in-seconds") {
-		value := cmd.Int64("expires-in-seconds")
-		options.ExpiresInSeconds = &value
+		options.ExpiresInSeconds = new(cmd.Int64("expires-in-seconds"))
 	}
 	apiKey, err := client.CreateAdminAPIKeyWithOptions(name, options)
 	if err != nil {
