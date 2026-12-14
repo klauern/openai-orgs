@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jarcoal/httpmock"
@@ -21,13 +22,14 @@ const testBaseURL = "https://api.openai.com/v1"
 // It intercepts newClient to return an httpmock-backed client, so that
 // actual CLI action functions are exercised end-to-end.
 type cmdTestHelper struct {
-	client *openaiorgs.Client
-	t      *testing.T
+	client  *openaiorgs.Client
+	t       *testing.T
+	cleanup func()
 }
 
 // newCmdTestHelper creates a test helper that overrides newClientFunc
 // to return a pre-configured client with httpmock enabled.
-// Call cleanup() via defer to restore the original newClientFunc and reset mocks.
+// Cleanup runs automatically at test end or explicitly for a shorter scope.
 func newCmdTestHelper(t *testing.T) *cmdTestHelper {
 	t.Helper()
 	client := openaiorgs.NewClient(testBaseURL, "test-token")
@@ -41,10 +43,16 @@ func newCmdTestHelper(t *testing.T) *cmdTestHelper {
 		return client
 	})
 
-	return &cmdTestHelper{
+	helper := &cmdTestHelper{
 		client: client,
 		t:      t,
+		cleanup: sync.OnceFunc(func() {
+			resetNewClientFunc()
+			httpmock.DeactivateAndReset()
+		}),
 	}
+	t.Cleanup(helper.cleanup)
+	return helper
 }
 
 // mockResponse registers a mock JSON response for a given HTTP method and endpoint.
@@ -58,12 +66,6 @@ func (h *cmdTestHelper) mockResponse(method, endpoint string, statusCode int, re
 		return resp, nil
 	}
 	httpmock.RegisterResponder(method, testBaseURL+endpoint, responder)
-}
-
-// cleanup restores the original newClientFunc and resets all httpmock state.
-func (h *cmdTestHelper) cleanup() {
-	resetNewClientFunc()
-	httpmock.DeactivateAndReset()
 }
 
 // assertRequest verifies that a specific HTTP request was made the expected number of times.
@@ -107,7 +109,7 @@ func (h *cmdTestHelper) runCmd(command *cli.Command, args []string) error {
 			},
 		},
 	}
-	return root.Run(context.Background(), append([]string{"test"}, args...))
+	return root.Run(h.t.Context(), append([]string{"test"}, args...))
 }
 
 // captureOutput captures stdout during the execution of f and returns it as a string.
